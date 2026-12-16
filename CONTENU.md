@@ -158,6 +158,31 @@ Il se joue **une seule fois**. Sans `zone`, il se déclenche dès que `si` devie
 | `t` `b` `k` `v` `h` `u` | table, lit, étagère, tonneau, âtre, tapis (intérieurs) | ✔ (sauf `u`) |
 | `^` | sortie / entrée (avec `transitions`) | |
 
+## Bâtiments et palette
+
+Les bâtiments sont dessinés par `js/batiments.js` (pré-rendus une fois, puis seulement la fumée
+et la lueur des fenêtres bougent). Un bâtiment de carte prend le style de son `kind`
+(`bakery`, `manor`, `cottage`, `shop`, `cottage2`) ; on peut tout ajuster avec `style` :
+
+```js
+{ x: 3, y: 30, w: 4, h: 4, kind: "cottage", door: { x: 4, y: 33 }, to: "forge", name: "Forge",
+  style: { toit: "ardoise", mur: "pierre", volets: "#5a3a2a", cheminee: [{ x: -16, w: 10, four: true }] } }
+```
+
+Toits : `tuile`, `chaume`, `ardoise`, `bardeau`, `mousse`. Murs : `colombage`, `pierre`, `planches`,
+`echoppe`. Liste complète des options en tête de `js/batiments.js`.
+
+Les autres fichiers de dessin, tous pré-rendus en cache (seul ce qui bouge est redessiné) :
+- `js/persos.js` — le mannequin de tous les personnages (PNJ et chevalier) : 4 directions, marche,
+  contour sombre. Un PNJ se décrit seulement avec son `look` (voir `contenu/personnages.js`).
+- `js/sol.js` — le sol de chaque carte (herbe, chemins, planchers, murs, eau, grotte).
+- `js/decor.js` — les arbres (feuillus, fruitiers au village, sapins en forêt).
+
+Toutes les couleurs passent par la **palette limitée** de `js/palette.js` (16 couleurs de Lospec).
+Menu ☰ → Réglages → « Couleurs » pour changer ; `?pal=na16` ou `?pal=aucune` dans l'adresse aussi.
+Pour ajouter une palette : coller ses 16 codes hex dans `LISTE`, puis (facultatif mais conseillé)
+remplir `rampes` pour choisir à la main la couleur des grandes surfaces (herbe, chemins, toits, murs).
+
 ## Tester vite
 
 Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("grotte", 8, 6)`,
