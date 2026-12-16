@@ -2140,9 +2140,10 @@
       }
     }
     // dessin : js/ennemis.js (renvoie le haut de la tête, pour la barre de vie et les étoiles)
+    const vx = player.x - e.x, vy = player.y - e.y, dist = Math.hypot(vx, vy) || 1;
     const top = Ennemis.dessiner(ctx, x, y, e, {
       t: time, dpr: DPR, hit,
-      menace: Math.hypot(player.x - e.x, player.y - e.y) < e.aggro,
+      menace: dist < e.aggro, dist, dx: vx / dist, dy: vy / dist,   // pour viser l'attaque
     });
     // petite barre de vie (ennemis normaux blessés ; les boss ont la grande barre)
     if (!e.def.boss && e.hp < e.maxHp) {
