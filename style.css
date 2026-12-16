@@ -1,4 +1,8 @@
 :root {
+  /* marges de l'encoche : réassignées par game.js quand l'écran est tourné de force */
+  --sa-t: env(safe-area-inset-top); --sa-r: env(safe-area-inset-right);
+  --sa-b: env(safe-area-inset-bottom); --sa-l: env(safe-area-inset-left);
+  --vw: 1vw; /* idem : largeur du contenu, pas de l'écran tourné */
   --parch: #efe0c0;
   --parch-2: #e3cfa4;
   --ink: #3a2a18;
@@ -43,7 +47,7 @@ html, body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  padding: max(10px, var(--sa-t)) max(10px, var(--sa-r)) 0 max(10px, var(--sa-l));
   font-weight: 700;
 }
 #hearts { display: flex; gap: 3px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.6)); }
@@ -76,14 +80,14 @@ html, body {
   border-radius: 8px;
   padding: 5px 9px;
   font-size: 12px;
-  max-width: 62vw;
+  max-width: calc(var(--vw) * 62);
   line-height: 1.35;
 }
 #tracker b { color: var(--gold); }
 #menu-btn {
   position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  right: max(10px, env(safe-area-inset-right));
+  top: max(10px, var(--sa-t));
+  right: max(10px, var(--sa-r));
   pointer-events: auto;
   width: 40px; height: 40px;
   border-radius: 10px;
@@ -117,8 +121,8 @@ html, body {
 }
 #abtns {
   position: absolute;
-  right: max(18px, env(safe-area-inset-right));
-  bottom: calc(max(30px, env(safe-area-inset-bottom)) + 14px);
+  right: max(18px, var(--sa-r));
+  bottom: calc(max(30px, var(--sa-b)) + 14px);
   display: flex;
   flex-direction: column;      /* ✋ au-dessus, ⚔️ en dessous (sous le pouce) */
   align-items: flex-end;
@@ -127,7 +131,7 @@ html, body {
 }
 #game.lefty #abtns {
   right: auto;
-  left: max(18px, env(safe-area-inset-left));
+  left: max(18px, var(--sa-l));
   align-items: flex-start;
 }
 #abtns button {
@@ -156,13 +160,13 @@ html, body {
 #firsthint {
   position: absolute;
   left: 50%;
-  bottom: calc(max(30px, env(safe-area-inset-bottom)) + 128px);
+  bottom: calc(max(30px, var(--sa-b)) + 128px);
   transform: translateX(-50%);
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px 14px;
-  max-width: 88vw;
+  max-width: calc(var(--vw) * 88);
   padding: 9px 14px;
   background: rgba(20, 15, 11, .82);
   border: 1px solid var(--wood);
@@ -207,9 +211,9 @@ html, body {
 #dialogue {
   position: absolute;
   left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: max(16px, var(--sa-b));
   transform: translateX(-50%);
-  width: min(94vw, 560px);
+  width: min(calc(var(--vw) * 94), 560px);
   background: var(--parch);
   border: 3px solid var(--wood);
   border-radius: 12px;
@@ -239,7 +243,7 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 14px;
-  padding: 28px 22px calc(28px + env(safe-area-inset-bottom));
+  padding: 28px 22px calc(28px + var(--sa-b));
   text-align: center;
   background:
     radial-gradient(circle at 50% 30%, rgba(60,44,30,.35), transparent 60%),
@@ -271,7 +275,7 @@ html, body {
 
 .title h1 {
   display: flex; flex-direction: column; align-items: center;
-  font-size: clamp(31px, 11vw, 44px);
+  font-size: clamp(31px, calc(var(--vw) * 11), 44px);
   line-height: 1.05;
   font-weight: 800;
   letter-spacing: .015em;
@@ -310,12 +314,12 @@ html, body {
 }
 
 .title .hint-line {
-  position: absolute; left: 0; right: 0; bottom: calc(14px + env(safe-area-inset-bottom));
+  position: absolute; left: 0; right: 0; bottom: calc(14px + var(--sa-b));
   text-align: center; font-size: 11px; color: #b39a72;
   text-shadow: 0 1px 3px rgba(0,0,0,.8);
 }
 .title .version {
-  position: absolute; top: calc(10px + env(safe-area-inset-top)); right: 12px;
+  position: absolute; top: calc(10px + var(--sa-t)); right: 12px;
   font-size: 10px; letter-spacing: .05em; color: #93805c;
   text-shadow: 0 1px 2px rgba(0,0,0,.7);
 }
@@ -383,7 +387,7 @@ html, body {
 .toggle b { color: var(--gold); }
 
 .scroll {
-  width: min(94vw, 560px);
+  width: min(calc(var(--vw) * 94), 560px);
   flex: 1;
   overflow-y: auto;
   background: rgba(239,224,192,.06);
@@ -405,7 +409,7 @@ html, body {
 
 /* shop */
 .shopgold { color: var(--gold); font-weight: 800; }
-#shop-items { width: min(94vw, 480px); display: flex; flex-direction: column; gap: 10px; }
+#shop-items { width: min(calc(var(--vw) * 94), 480px); display: flex; flex-direction: column; gap: 10px; }
 .buy {
   display: flex;
   align-items: center;
@@ -456,8 +460,8 @@ html, body {
 /* barre de vie du boss */
 #bossbar {
   position: absolute; left: 50%; transform: translateX(-50%);
-  top: calc(max(10px, env(safe-area-inset-top)) + 52px);
-  width: min(70vw, 300px);
+  top: calc(max(10px, var(--sa-t)) + 52px);
+  width: min(calc(var(--vw) * 70), 300px);
   display: flex; flex-direction: column; align-items: center; gap: 4px;
   animation: boss-in .5s cubic-bezier(.2,.8,.2,1) both;
 }
@@ -516,7 +520,7 @@ html, body {
   pointer-events: none;
 }
 #card .ct {
-  font-size: clamp(26px, 9vw, 38px); font-weight: 800; letter-spacing: -.01em; line-height: 1.1;
+  font-size: clamp(26px, calc(var(--vw) * 9), 38px); font-weight: 800; letter-spacing: -.01em; line-height: 1.1;
   background: linear-gradient(180deg, #ffeaba, #dda24c);
   -webkit-background-clip: text; background-clip: text; color: transparent;
 }
@@ -608,7 +612,7 @@ html, body {
 }
 .pbar {
   display: grid; grid-template-columns: 44px 1fr 44px; align-items: center;
-  padding: calc(8px + env(safe-area-inset-top)) 10px 6px;
+  padding: calc(8px + var(--sa-t)) 10px 6px;
 }
 .pbar h2 { text-align: center; font-size: 19px; letter-spacing: -.01em; }
 .pback {
@@ -626,7 +630,7 @@ html, body {
 }
 .pfoot {
   width: 100%; max-width: 480px; margin: 0 auto;
-  padding: 10px 18px calc(16px + env(safe-area-inset-bottom));
+  padding: 10px 18px calc(16px + var(--sa-b));
 }
 .pfoot .big { width: 100%; }
 
@@ -916,3 +920,14 @@ html, body {
 }
 .best .bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; }
 #menu-best .empty { color: #8f7a5c; font-style: italic; font-size: 13px; }
+
+/* ---------- téléphone penché : le jeu reste vertical ----------
+   game.js ajoute .tourne sur <html> et contre-tourne tout le <body>
+   (le transform fait du body le repère des éléments position:fixed) */
+html.tourne, html.tourne body { overflow: hidden; }
+html.tourne body {
+  position: fixed; top: 0; left: 0;
+  width: var(--rw); height: var(--rh);
+  transform-origin: 0 0;
+  transform: var(--rt);
+}

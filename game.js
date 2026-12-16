@@ -1525,20 +1525,21 @@
   }
   cv.addEventListener("touchstart", (e) => {
     if (state !== "play") return;
-    const w = window.innerWidth;
+    const w = cv.clientWidth;
     // le doigt qui tenait le joystick n'est plus sur l'écran ? (touchend parfois
     // manqué sur iOS après un changement de pièce) -> on libère pour qu'un nouvel
     // appui reprenne la main tout de suite
     if (stickId !== null && !Array.prototype.some.call(e.touches, (t) => t.identifier === stickId)) stickEnd();
     for (const t of e.changedTouches) {
       // le joystick ne naît que du côté marche (gauche, ou droite en mode gaucher)
-      const inZone = leftHanded ? t.clientX > w * 0.4 : t.clientX < w * 0.6;
-      if (stickId === null && inZone) stickStart(t.identifier, t.clientX, t.clientY);
+      const p = local(t);
+      const inZone = leftHanded ? p.x > w * 0.4 : p.x < w * 0.6;
+      if (stickId === null && inZone) stickStart(t.identifier, p.x, p.y);
     }
   }, { passive: true });
   cv.addEventListener("touchmove", (e) => {
     e.preventDefault();
-    for (const t of e.changedTouches) if (t.identifier === stickId) stickMove(t.clientX, t.clientY);
+    for (const t of e.changedTouches) if (t.identifier === stickId) { const p = local(t); stickMove(p.x, p.y); }
   }, { passive: false });
   const endTouch = (e) => { for (const t of e.changedTouches) if (t.identifier === stickId) stickEnd(); };
   cv.addEventListener("touchend", endTouch);
@@ -2021,10 +2022,55 @@
   }
 
   // ---------------------------------------------------------------- rendu
+  // ---- le jeu reste vertical même si on penche le téléphone ----
+  // iOS ignore « orientation: portrait » du manifest : quand le téléphone passe en
+  // paysage, on contre-tourne toute la page pour qu'elle reste collée au téléphone.
+  let tourne = 0; // 0, -90 ou 90 : rotation CSS appliquée au <body>
+  function angleEcran() {
+    if (typeof window.orientation === "number") return window.orientation; // iOS
+    const a = screen.orientation && screen.orientation.angle;
+    return a === 270 ? -90 : (a || 0);
+  }
+  function orienter() {
+    const W = window.innerWidth, H = window.innerHeight;
+    const tel = W > H && H < 520 && matchMedia("(pointer: coarse)").matches;
+    const ang = angleEcran();
+    const t = !tel ? 0 : (ang === -90 ? 90 : -90);
+    const html = document.documentElement, s = html.style;
+    tourne = t;
+    html.classList.toggle("tourne", !!t);
+    if (!t) { for (const k of ["--rw", "--rh", "--rt", "--vw", "--sa-t", "--sa-r", "--sa-b", "--sa-l"]) s.removeProperty(k); return; }
+    s.setProperty("--rw", H + "px");
+    s.setProperty("--rh", W + "px");
+    s.setProperty("--vw", H / 100 + "px"); // 1vw du contenu = 1 % de sa largeur (la hauteur de l'écran)
+    s.setProperty("--rt", t === -90 ? `translateY(${H}px) rotate(-90deg)` : `translateX(${W}px) rotate(90deg)`);
+    // l'encoche change de côté par rapport au contenu tourné
+    const env = (c) => `env(safe-area-inset-${c})`;
+    const m = t === -90 ? { t: "left", r: "top", b: "right", l: "bottom" } : { t: "right", r: "bottom", b: "left", l: "top" };
+    for (const k in m) s.setProperty("--sa-" + k, env(m[k]));
+  }
+  // coordonnées d'un doigt (écran) → coordonnées dans la page tournée
+  function local(t) {
+    if (tourne === -90) return { x: window.innerHeight - t.clientY, y: t.clientX };
+    if (tourne === 90) return { x: t.clientY, y: window.innerWidth - t.clientX };
+    return { x: t.clientX, y: t.clientY };
+  }
+
   function resize() {
-    const r = cv.getBoundingClientRect();
-    VIEW_W = 240;
-    VIEW_H = Math.max(280, Math.min(470, Math.round(240 * r.height / Math.max(1, r.width))));
+    orienter();
+    // taille AVANT rotation (getBoundingClientRect donnerait la boîte tournée)
+    const r = { width: cv.clientWidth, height: cv.clientHeight };
+    if (r.width < 2 || r.height < 2) return; // mise en page en transition : on garde l'ancienne taille
+    // La vue garde TOUJOURS les proportions réelles de l'écran (sinon tout s'étire).
+    // Écran haut → on voit plus loin en haut/bas ; écran large → plus loin sur les côtés ;
+    // au-delà des bornes, on zoome au lieu de déformer.
+    const a = r.height / r.width;
+    let w = 240, h = 240 * a;
+    if (h < 280) { h = 280; w = 280 / a; } // paysage : plus de côté
+    if (w > 440) { w = 440; h = 440 * a; } // très large : on zoome
+    if (h > 540) { h = 540; w = 540 / a; } // très haut : on zoome
+    VIEW_W = Math.round(w);
+    VIEW_H = Math.round(h);
     DPR = Math.max(1, Math.min(DPR_MAX, Math.min(window.devicePixelRatio || 1, 2) * r.width / VIEW_W));
     cv.width = Math.round(VIEW_W * DPR);
     cv.height = Math.round(VIEW_H * DPR);
@@ -2032,6 +2078,15 @@
     updateCamera(true);
   }
   addEventListener("resize", resize);
+  addEventListener("orientationchange", () => setTimeout(resize, 120));
+  // filet : si la taille réelle du canevas change sans événement « resize » (iPhone, panneaux…)
+  if (window.ResizeObserver) {
+    let dernier = "";
+    new ResizeObserver(() => {
+      const cle = window.innerWidth + "x" + window.innerHeight + "/" + cv.clientWidth + "x" + cv.clientHeight;
+      if (cle !== dernier) { dernier = cle; resize(); }
+    }).observe(cv);
+  }
 
   // positions écran en sous-pixel (lissage) — la caméra est arrondie une seule fois par image
   function px(v) { return v - cam.x; }
