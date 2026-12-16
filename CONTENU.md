@@ -1,0 +1,165 @@
+# Ajouter du contenu au jeu
+
+Le jeu est séparé en deux :
+
+- **`game.js`** : le moteur (déplacement, combat, rendu, dialogues, sauvegarde). On y touche rarement.
+- **`contenu/`** : toute l'histoire. Pour ajouter une quête, un boss, une arme, une compétence,
+  un personnage ou une carte, on ajoute un bloc dans le bon fichier. Rien d'autre à modifier.
+
+| Je veux ajouter… | Fichier |
+|---|---|
+| une quête (principale ou secondaire) | `contenu/quetes.js` |
+| un personnage, ses répliques | `contenu/personnages.js` |
+| un ennemi ou un boss | `contenu/ennemis.js` (+ le placer sur une carte) |
+| une arme | `contenu/armes.js` |
+| une compétence | `contenu/competences.js` |
+| un objet | `contenu/objets.js` |
+| un article à l'échoppe | `contenu/boutique.js` |
+| une scène, un chapitre | `contenu/histoire.js` |
+| une zone | `contenu/cartes.js` |
+
+Un nouveau **fichier** dans `contenu/` doit aussi être ajouté dans `index.html` (balise `<script>`)
+et dans `sw.js` (liste `ASSETS`). À chaque mise en ligne : monter le `?v=` partout et le `CACHE_NAME`.
+
+---
+
+## Les scripts (dialogues et scènes)
+
+Partout où il y a du texte (quêtes, personnages, événements), c'est un **script** : une liste d'étapes.
+
+```js
+[
+  "Une réplique du personnage qui parle.",
+  { n: "Pia", t: "Une réplique de quelqu'un d'autre." },
+  { n: "", t: "De la narration (en italique)." },
+  { q: "Une question ?", choix: [
+    { t: "Oui", puis: ["Ce qui se passe si oui."] },
+    { t: "Non", puis: ["Ce qui se passe si non."], faire: (S) => S.set("aRefuse") },
+  ] },
+  { faire: (S) => S.donner("cle") },                     // une action
+  { si: (S) => S.flag("aRefuse"), alors: ["…"], sinon: ["…"] },
+  { attendre: 40 },                                       // pause (60 ≈ 1 seconde)
+  { fondu: (S) => S.heure("nuit") },                      // écran noir, changement, retour
+  { titre: "Chapitre 2", sous: "La clairière de la pierre" },  // grand carton
+]
+```
+
+### Ce que `S` sait faire
+
+| | |
+|---|---|
+| `S.flag("x")` / `S.set("x")` / `S.set("x", false)` | lire / poser un drapeau (mémoire de l'histoire) |
+| `S.quete("id")` | `"locked"`, `"available"`, `"active"`, `"ready"` ou `"done"` |
+| `S.commencer("id")` / `S.terminer("id")` | démarrer / finir une quête |
+| `S.a("objet")`, `S.donner("objet")`, `S.retirer("objet")` | sac |
+| `S.or(20)`, `S.xp(30)` | récompenses (l'XP peut déclencher une montée de niveau) |
+| `S.arme("hache")`, `S.aArme("hache")` | armes |
+| `S.competence("cri")` | apprendre une compétence |
+| `S.soigner()`, `S.coeurMax(1)` | vie |
+| `S.heure()` / `S.heure("nuit")` | `"aube"`, `"jour"`, `"soir"`, `"nuit"` |
+| `S.chapitre()` / `S.chapitre(2)` | chapitre en cours |
+| `S.niveau()`, `S.tues("wolf")` | niveau, nombre d'ennemis tués |
+| `S.aller("grotte", 8, 11)` | téléporter le chevalier |
+| `S.effet("feuilles", x, y)`, `S.secousse(6)` | effets visuels |
+
+---
+
+## Exemple : une quête secondaire
+
+```js
+R.quete({
+  id: "chat", nom: "Le chat de Rosalie", type: "secondaire", chapitre: 1,
+  resume: "Le chat de Rosalie a disparu dans la forêt.",
+  donneur: "rosalie",                      // qui la donne (et à qui la rendre)
+  dispo: (S) => S.quete("potager") === "done",
+  objectif: { trouver: "chat" },           // ou { tuer: "wolf", n: 3 }, { livrer: "x", a: "pnj" }, { drapeau: "x" }, { parler: "pnj" }
+  suivi: "Retrouver le chat (forêt)",
+  recompense: { or: 15, xp: 25 },
+  offre:   ["Tu n'aurais pas vu mon chat ? Il est parti vers la forêt…"],
+  encours: ["Il est roux, avec une oreille cassée."],
+  fin:     ["Minou ! Merci, chevalier."],
+});
+```
+
+Puis placer le chat sur la carte, dans `cartes.js` → `sol` :
+`{ id: "chatRosalie", objet: "chat", x: 20, y: 38, si: (S) => S.quete("chat") === "active" }`
+et déclarer l'objet dans `objets.js`.
+
+## Exemple : un boss
+
+```js
+R.ennemi({
+  id: "crapaudMere", nom: "La Mère des crapauds", dessin: "slime",
+  boss: true, unique: "crapaudVaincue",
+  pv: 40, vitesse: 0.4, rayon: 11, degats: 2, aggro: 160, or: [20, 30], xp: 80,
+  phases: [
+    { sous: 0.6, comportement: "charge", message: "Elle gonfle, furieuse !" },
+    { sous: 0.25, vitesse: 0.7, message: "Elle devient folle de rage !" },
+  ],
+  butin: ["herbeRare"],
+  surMort: (S) => S.set("maraisLibre"),
+});
+```
+
+Puis le placer sur une carte : `enemies: [{ type: "crapaudMere", x: 10, y: 6 }]`.
+Un **dessin nouveau** (pas slime/loup/brute) ou un **comportement nouveau** (pas poursuite/charge)
+demande un peu de code dans `game.js` (`drawEnemy`, `updateEnemies`).
+
+## Exemple : une compétence
+
+```js
+R.competence({ id: "cri", nom: "Cri du gardien", icone: "📯", effet: "cri",
+  desc: "Fige les ennemis proches.", recharge: 600, niveau: 5 });
+```
+
+`niveau` : proposée au choix à la montée de niveau ; `null` = seulement par l'histoire.
+Effets existants : `tourbillon`, `ruee`, `souffle`, `cri`. Un effet nouveau = une fonction de plus
+dans `EFFETS` (`game.js`).
+
+## Exemple : un événement scénarisé
+
+```js
+R.evenement({
+  id: "clairiere", carte: "village", zone: { x: 10, y: 30, w: 4, h: 3 },   // en cases
+  si: (S) => S.a("amulette"),
+  script: [{ n: "", t: "L'amulette se met à briller." }],
+});
+```
+
+Il se joue **une seule fois**. Sans `zone`, il se déclenche dès que `si` devient vrai.
+
+---
+
+## Légende des cartes
+
+| Car. | Quoi | Solide |
+|---|---|---|
+| `.` | herbe / sol | |
+| `=` | chemin | |
+| `,` `~` | fleurs sauvages / hautes herbes | |
+| `p` | potager | |
+| `F` | massif de fleurs | |
+| `m` | champignons (lumineux en grotte) | |
+| `w` | eau | ✔ |
+| `T` | arbre | ✔ |
+| `#` | mur | ✔ |
+| `H` | bâtiment (dessiné depuis `buildings`) | ✔ |
+| `o` | puits (2×2) | ✔ |
+| `S` | panneau (texte dans `signs`) | ✔ |
+| `C` | coffre (réglé dans `coffres`) | ✔ |
+| `K` | façade de grotte | ✔ |
+| `f` | clôture | ✔ |
+| `c` | caisse | ✔ |
+| `y` | botte de foin | ✔ |
+| `l` | lanterne (s'allume la nuit) | ✔ |
+| `r` | rocher | ✔ |
+| `n` | souche | ✔ |
+| `L` | pile de bûches | ✔ |
+| `t` `b` `k` `v` `h` `u` | table, lit, étagère, tonneau, âtre, tapis (intérieurs) | ✔ (sauf `u`) |
+| `^` | sortie / entrée (avec `transitions`) | |
+
+## Tester vite
+
+Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("grotte", 8, 6)`,
+`__game.giveWeapon("hache")`, `__game.learnSkill("cri")`, `__game.gainXp(100)`,
+`__game.S.set("piaVu")`, `__game.skip()` (passe le dialogue en cours).

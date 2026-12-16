@@ -2,16 +2,13 @@
 
 Petit RPG médiéval en vue de dessus, **jouable hors ligne** sur téléphone (PWA).
 
-## Contenu (Phase 1)
+## Contenu
 
-- Un chevalier qu'on dirige au **joystick virtuel** (+ clavier WASD/flèches sur PC)
-- 3 zones : **Village de Bonrepos**, **Forêt**, **Grotte de la brute**
-- **Combat** à l'épée : slimes, loups, une brute ; cœurs, dégâts, invincibilité brève
-- 3 **quêtes** enchaînées (nettoyer / livrer / explorer) avec journal et suivi
-- **Or** + **échoppe** (potion, cœur supplémentaire, lame renforcée)
-- **Coffre** verrouillé (clé lâchée par la brute), **panneaux**, **puits** qui soigne
-- **Sauvegarde automatique** (`localStorage`) — bouton « Continuer » au titre
-- Service worker → fonctionne en **mode avion** une fois la page visitée
+- Histoire « L'épée dans la pierre » : voir [SCENARIO.md](SCENARIO.md) (prologue + chapitre 1 jouables)
+- Quêtes principales et secondaires, choix qui comptent, jour/nuit, scènes scénarisées
+- Niveaux, XP, force, armes (épée, hache, lance, marteau), compétences (bouton ✦), boss à phases
+- **Ajouter du contenu** (quête, boss, arme, compétence, PNJ, carte) : voir [CONTENU.md](CONTENU.md)
+- Sauvegarde automatique (`localStorage`), fonctionne hors ligne (service worker)
 
 ## Contrôles
 
@@ -20,12 +17,13 @@ Petit RPG médiéval en vue de dessus, **jouable hors ligne** sur téléphone (P
 | Marcher | joystick (moitié gauche de l'écran) | WASD / flèches |
 | Frapper | bouton ⚔️ | J / Espace |
 | Parler / fouiller | bouton ✋ | E / F |
+| Compétence | bouton ✦ | K / Maj |
 | Journal | bouton ☰ | M / Échap |
 
 ## Lancer en local
 
 ```bash
-python3 -m http.server 8000
+py -3 -m http.server 8000
 # http://localhost:8000
 # http://localhost:8000/#debug  -> expose window.__game pour les tests
 ```

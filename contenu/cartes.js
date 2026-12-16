@@ -1,0 +1,198 @@
+/* Cartes du jeu. Une carte = Royaume.carte({ id, construire() }).
+   Légende des caractères : voir CONTENU.md. */
+(() => {
+  const R = Royaume, { grid, put, rect, border, hline, vline, scatter } = R.grille;
+
+  // ======================================================== Bonrepos + forêt
+  // Village (nord) + forêt (sud) = UNE seule carte continue.
+  R.carte({
+    id: "village",
+    construire() {
+      const W = 26, H = 44, g = grid(W, H, ".");
+      const forestY = 21;               // rangée de la lisière (ligne d'arbres)
+      border(g, "T");
+
+      const buildings = [
+        { x: 6, y: 2, w: 4, h: 4, kind: "bakery", door: { x: 7, y: 5 }, to: "boulangerie", name: "Boulangerie" },
+        { x: 12, y: 1, w: 5, h: 5, kind: "manor", door: { x: 14, y: 5 }, to: "manoir", name: "Demeure de l'Ancien" },
+        { x: 18, y: 2, w: 4, h: 4, kind: "cottage", door: { x: 19, y: 5 }, to: "chaumiereA", name: "Chez Rosalie" },
+        { x: 6, y: 11, w: 4, h: 4, kind: "shop", door: { x: 7, y: 14 }, to: "echoppe", name: "Échoppe d'Odon" },
+        { x: 16, y: 11, w: 4, h: 4, kind: "cottage2", door: { x: 17, y: 14 }, to: "chaumiereB", name: "Chez Firmin" },
+      ];
+
+      // -------- sentiers du village
+      hline(g, 5, 22, 6, "=");
+      hline(g, 5, 22, 15, "=");
+      vline(g, 6, 15, 5, "=");
+      vline(g, 6, 15, 22, "=");
+      vline(g, 6, 15, 11, "=");
+      vline(g, 6, 15, 12, "=");
+      vline(g, 15, forestY, 11, "=");
+      vline(g, 15, forestY, 12, "=");
+
+      rect(g, 13, 8, 2, 2, "o");         // puits
+
+      for (const b of buildings) rect(g, b.x, b.y, b.w, b.h, "H");
+      for (const b of buildings) { put(g, b.door.x, b.door.y, "="); put(g, b.door.x, b.door.y + 1, "="); }
+
+      // -------- potager de Firmin (clôturé, au sud-est)
+      hline(g, 14, 21, 16, "f"); hline(g, 14, 21, 20, "f");
+      vline(g, 17, 19, 14, "f"); vline(g, 17, 19, 21, "f");
+      put(g, 17, 16, "=");               // portillon
+      rect(g, 15, 17, 6, 3, "p");
+      put(g, 17, 17, "="); put(g, 17, 18, "="); // allée entre les rangs
+
+      // -------- coin des bottes de foin (cachette de Pia)
+      put(g, 2, 17, "y"); put(g, 3, 17, "y"); put(g, 2, 18, "y");
+      put(g, 7, 18, "c"); put(g, 8, 18, "c");
+
+      // -------- détails
+      for (const [x, y] of [[10, 5], [17, 5], [10, 16], [13, 16]]) put(g, x, y, "l");  // lanternes
+      for (const [x, y] of [[18, 7], [19, 7], [20, 7], [6, 10], [7, 10], [8, 10], [2, 4], [3, 4]]) put(g, x, y, "F");
+      put(g, 10, 12, "c"); put(g, 10, 13, "v");                  // caisses de l'échoppe
+      put(g, 4, 2, "v"); put(g, 10, 2, "v");                     // tonneaux
+      put(g, 10, 10, "S");                                       // panneau du village
+      scatter(g, ",", 14, (x, y) => y > forestY - 2, 11);
+      scatter(g, "~", 7, (x, y) => y > forestY - 2, 23);
+
+      // -------- lisière : ligne d'arbres avec une trouée (x = 11,12)
+      for (let x = 1; x < W - 1; x++) if (x < 11 || x > 12) put(g, x, forestY, "T");
+
+      // ============ FORÊT (y : 22..42) ============
+      rect(g, 3, 24, 3, 2, "T"); rect(g, 20, 25, 3, 3, "T");
+      rect(g, 6, 31, 2, 4, "T"); rect(g, 17, 33, 4, 2, "T");
+      rect(g, 9, 38, 3, 2, "T"); rect(g, 4, 35, 2, 3, "T"); rect(g, 22, 34, 2, 3, "T");
+      vline(g, 22, 42, 11, "="); vline(g, 22, 42, 12, "=");
+      hline(g, 12, 22, 34, "="); hline(g, 5, 12, 26, "=");
+      hline(g, 1, 24, 29, "w"); put(g, 11, 29, "="); put(g, 12, 29, "=");
+      put(g, 8, 26, "S");
+      put(g, 11, 42, "K"); put(g, 12, 42, "K");
+      put(g, 11, 41, "^"); put(g, 12, 41, "^");
+      // chantier de Gaspard : bûches empilées, souches
+      put(g, 22, 32, "L"); put(g, 23, 32, "L"); put(g, 18, 36, "n"); put(g, 15, 32, "n");
+      // rochers, souches, champignons
+      for (const [x, y] of [[2, 27], [16, 23], [23, 39], [7, 41], [19, 40]]) put(g, x, y, "r");
+      for (const [x, y] of [[9, 23], [21, 30], [3, 32]]) put(g, x, y, "n");
+      scatter(g, "m", 9, (x, y) => y < forestY + 2, 77);
+      scatter(g, "~", 22, (x, y) => y < forestY + 1, 31);
+      scatter(g, ",", 9, (x, y) => y < forestY + 1, 41);
+
+      return {
+        id: "village", g, name: "Village de Bonrepos", zone: "exterieur", forestY, buildings,
+        portals: [{ x: 12, y: 41.5, name: "Grotte" }],
+        spawn: { x: 11, y: 18 },
+        transitions: [
+          { x: 7, y: 5, to: "boulangerie", tx: 5, ty: 6 },
+          { x: 14, y: 5, to: "manoir", tx: 5, ty: 6 },
+          { x: 19, y: 5, to: "chaumiereA", tx: 4, ty: 5 },
+          { x: 7, y: 14, to: "echoppe", tx: 5, ty: 6 },
+          { x: 17, y: 14, to: "chaumiereB", tx: 4, ty: 5 },
+          { x: 11, y: 41, to: "grotte", tx: 8, ty: 11 },
+          { x: 12, y: 41, to: "grotte", tx: 8, ty: 11 },
+        ],
+        signs: {
+          "10,10": ["« Bonrepos — Que ton sommeil soit doux. »", "Au sud, par la trouée : la forêt. Une brute rôderait dans la grotte."],
+          "8,26": ["Sentier de la forêt.", "Nord : le village. Est : le chantier de Gaspard. Sud : la grotte."],
+        },
+        enemies: [
+          { type: "slime", x: 7, y: 25 }, { type: "slime", x: 16, y: 27 },
+          { type: "slime", x: 9, y: 33 }, { type: "slime", x: 19, y: 31 },
+          { type: "slime", x: 6, y: 38 }, { type: "slime", x: 15, y: 39 },
+          { type: "slime", x: 21, y: 28 },
+          { type: "wolf", x: 5, y: 40 }, { type: "wolf", x: 22, y: 37 },
+        ],
+        wells: ["13,8", "14,8", "13,9", "14,9"],
+        // objets posés au sol (ramassés en marchant dessus)
+        sol: [
+          { id: "caisseOdon", objet: "caisse", x: 2, y: 39, si: (S) => S.quete("caisse") === "active" },
+        ],
+        // guirlandes des noces d'Aldric et Maëlle, jamais décrochées (en cases)
+        guirlandes: [
+          [9.9, 5.1, 12.1, 4.7], [16.9, 4.7, 18.1, 5.1],
+          [5.6, 7.0, 10.4, 7.4], [15.4, 7.2, 21.6, 7.0],
+        ],
+        birds: true,
+      };
+    },
+  });
+
+  // ======================================================== intérieurs
+  function interieur(id, name, s) {
+    R.carte({
+      id,
+      construire() {
+        const W = s.w, H = s.h, g = grid(W, H, ".");
+        border(g, "#");
+        put(g, s.door, H - 1, "^");
+        for (const [fx, fy, fc] of (s.furniture || [])) put(g, fx, fy, fc);
+        for (const k in (s.signs || {})) { const p = k.split(","); put(g, +p[0], +p[1], "S"); }
+        return {
+          id, g, name, zone: "interieur", floor: true, interior: true, forestY: 0,
+          spawn: { x: s.door, y: H - 2 },
+          transitions: [{ x: s.door, y: H - 1, to: "village", tx: s.back.x, ty: s.back.y }],
+          signs: s.signs || {},
+          enemies: [], wells: [],
+          hearthPos: s.hearth || null,
+        };
+      },
+    });
+  }
+  interieur("manoir", "Demeure de l'Ancien", {
+    w: 11, h: 8, door: 5, back: { x: 14, y: 6 }, hearth: [8, 1],
+    furniture: [[8, 1, "h"], [1, 1, "k"], [1, 2, "k"], [1, 3, "k"], [5, 4, "t"], [9, 5, "v"], [2, 5, "v"], [7, 4, "u"]],
+    signs: {
+      "3,1": ["Des cartes jaunies, une épée émoussée au mur.", "Sur la plus grande carte, une clairière de la forêt est entourée d'encre rouge… plusieurs fois."],
+      "5,1": ["Une lettre cachetée, adressée au roi.", "« …envoyez-nous un chevalier. Jeune, vigoureux, sans attaches. »", "L'écriture est celle de l'Ancien."],
+    },
+  });
+  interieur("boulangerie", "Boulangerie", {
+    w: 11, h: 8, door: 5, back: { x: 7, y: 6 }, hearth: [2, 1],
+    furniture: [[2, 1, "h"], [7, 3, "t"], [9, 5, "v"], [1, 4, "k"], [1, 5, "v"], [7, 4, "u"]],
+    signs: { "5,1": ["Une couronne de fleurs séchées est clouée au mur.", "Un ruban : « Aldric & Maëlle — au printemps ». Le printemps est passé depuis longtemps."] },
+  });
+  interieur("echoppe", "Échoppe d'Odon", {
+    w: 11, h: 8, door: 5, back: { x: 7, y: 15 },
+    furniture: [[3, 4, "t"], [7, 4, "t"], [1, 2, "v"], [1, 3, "v"], [9, 2, "v"], [9, 3, "v"], [3, 5, "u"], [8, 1, "c"]],
+    signs: { "2,1": ["Un bouclier cabossé est accroché derrière le comptoir.", "Une étiquette : « Pas à vendre. »"] },
+  });
+  interieur("chaumiereA", "Chez Rosalie", {
+    w: 9, h: 7, door: 4, back: { x: 19, y: 6 }, hearth: [1, 1],
+    furniture: [[1, 1, "h"], [6, 4, "b"], [3, 3, "t"], [7, 5, "v"], [2, 4, "u"]],
+    signs: { "5,1": ["Des dessins d'enfant au fusain.", "Un bonhomme fait de traits noirs et pointus, avec deux yeux orange."] },
+  });
+  interieur("chaumiereB", "Chez Firmin", {
+    w: 9, h: 7, door: 4, back: { x: 17, y: 15 }, hearth: [7, 1],
+    furniture: [[7, 1, "h"], [2, 4, "b"], [5, 4, "t"], [1, 1, "k"], [6, 3, "u"]],
+  });
+
+  // ======================================================== grotte
+  R.carte({
+    id: "grotte",
+    construire() {
+      const W = 17, H = 14, g = grid(W, H, ".");
+      border(g, "#");
+      rect(g, 4, 4, 2, 2, "#"); rect(g, 11, 4, 2, 2, "#");
+      rect(g, 7, 8, 3, 2, "#");
+      put(g, 8, 13, "^");
+      put(g, 13, 2, "C");
+      for (const [x, y] of [[2, 10], [14, 9], [3, 2], [10, 11]]) put(g, x, y, "r");
+      for (const [x, y] of [[2, 6], [14, 6], [6, 11], [12, 11], [9, 2]]) put(g, x, y, "m");
+      return {
+        id: "grotte", g, name: "Grotte de la brute", zone: "grotte",
+        spawn: { x: 8, y: 11 },
+        transitions: [{ x: 8, y: 13, to: "village", tx: 11, ty: 39 }],
+        signs: {},
+        enemies: [{ type: "brute", x: 8, y: 5 }],
+        wells: [],
+        floor: true,
+        coffres: {
+          "13,2": {
+            id: "coffreGrotte", besoin: "cle", objets: ["amulette", "lettre"],
+            ferme: ["Un lourd cadenas de fer. Il te faudrait une clé."],
+            ouvre: ["Tu tournes la vieille clé… *clic*.", "À l'intérieur : une amulette ancienne… et une lettre pliée, tachée de boue."],
+          },
+        },
+      };
+    },
+  });
+})();

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Quête du Chevalier</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="theme-color" content="#1b1410">
@@ -19,9 +19,11 @@
     <!-- HUD -->
     <div id="hud" hidden>
       <div id="hearts"></div>
+      <div id="lvl"><span id="lvl-n">Nv 1</span><span id="xpbar"><i id="xp-fill"></i></span></div>
       <div id="gold"><span class="coin">◆</span><span id="gold-n">0</span></div>
       <div id="tracker" hidden></div>
       <button id="menu-btn" aria-label="Journal">☰</button>
+      <div id="bossbar" hidden><span class="bn"></span><span class="bt"><i class="bf"></i></span></div>
     </div>
 
     <!-- Contrôles tactiles -->
@@ -29,7 +31,10 @@
       <div id="stick"><div id="knob"></div></div>
       <div id="abtns">
         <button id="btn-b" aria-label="Parler / fouiller">✋</button>
-        <button id="btn-a" aria-label="Frapper">⚔️</button>
+        <div class="arow">
+          <button id="btn-c" aria-label="Compétence" hidden><span class="ci">✦</span></button>
+          <button id="btn-a" aria-label="Frapper">⚔️</button>
+        </div>
       </div>
     </div>
 
@@ -46,8 +51,12 @@
     <div id="dialogue" hidden>
       <div id="dlg-name"></div>
       <div id="dlg-text"></div>
+      <div id="dlg-choices" hidden></div>
       <div id="dlg-hint">▼</div>
     </div>
+
+    <!-- Carton de chapitre -->
+    <div id="card" hidden><div class="ct"></div><div class="rule" aria-hidden="true"></div><div class="cs"></div></div>
 
     <!-- Écran-titre -->
     <div id="title" class="screen title">
@@ -67,23 +76,26 @@
         </div>
         <h1><span>La Quête</span><span>du Chevalier</span></h1>
         <div class="rule" aria-hidden="true"></div>
-        <p class="sub">Un royaume, une lame, une contrée à parcourir.</p>
+        <p class="sub">Un village endormi, une épée dans la pierre, un chevalier disparu.</p>
         <div class="title-actions">
           <button id="btn-continue" class="big" hidden>Continuer</button>
           <p id="continue-sub" hidden></p>
           <button id="btn-new" class="big">Nouvelle partie</button>
         </div>
       </div>
-      <p class="hint-line">Joystick&nbsp;: marcher&nbsp;·&nbsp;⚔️&nbsp;frapper&nbsp;·&nbsp;✋&nbsp;parler</p>
-      <span class="version">v1 · automne 2026</span>
+      <p class="hint-line">Joystick&nbsp;: marcher&nbsp;·&nbsp;⚔️&nbsp;frapper&nbsp;·&nbsp;✋&nbsp;parler&nbsp;·&nbsp;✦&nbsp;compétence</p>
+      <span class="version">v2 · L'épée dans la pierre</span>
     </div>
 
     <!-- Journal -->
     <div id="menu" class="screen" hidden>
       <h2>Journal</h2>
+      <div id="menu-stats"></div>
       <div class="scroll">
         <h3>Quêtes</h3>
         <div id="menu-quests"></div>
+        <h3>Équipement</h3>
+        <div id="menu-gear"></div>
         <h3>Sac</h3>
         <div id="menu-bag"></div>
         <h3>Réglages</h3>
@@ -95,7 +107,8 @@
 
     <!-- Échoppe -->
     <div id="shop" class="screen" hidden>
-      <h2>Échoppe du village</h2>
+      <h2>Échoppe d'Odon</h2>
+      <p id="shop-greet"></p>
       <div id="shop-gold" class="shopgold"></div>
       <div id="shop-items"></div>
       <button id="btn-shop-close" class="big">Quitter l'échoppe</button>
@@ -111,6 +124,17 @@
     <div id="fade" aria-hidden="true"></div>
   </div>
 
-  <script src="game.js?v=13"></script>
+  <!-- socle + contenu (l'histoire) + moteur -->
+  <script src="js/base.js?v=14"></script>
+  <script src="contenu/cartes.js?v=14"></script>
+  <script src="contenu/objets.js?v=14"></script>
+  <script src="contenu/armes.js?v=14"></script>
+  <script src="contenu/competences.js?v=14"></script>
+  <script src="contenu/ennemis.js?v=14"></script>
+  <script src="contenu/boutique.js?v=14"></script>
+  <script src="contenu/personnages.js?v=14"></script>
+  <script src="contenu/quetes.js?v=14"></script>
+  <script src="contenu/histoire.js?v=14"></script>
+  <script src="game.js?v=14"></script>
 </body>
 </html>
