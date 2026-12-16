@@ -654,5 +654,6 @@
     return { tete: { x: x + A.hx * sc, y: y + A.hy * sc }, epaule: y + A.shY * sc, main: A.main };
   }
 
-  window.Persos = { dessiner, ton };
+  // membre / poly / OMBRE / REFLET / TRAIT : réutilisés par js/ennemis.js (même style)
+  window.Persos = { dessiner, ton, membre, poly, OMBRE, REFLET, TRAIT };
 })();
