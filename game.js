@@ -111,6 +111,57 @@
   let leftHanded = false;
   try { leftHanded = localStorage.getItem("quete-lefty") === "1"; } catch (e) {}
 
+  // ---------------------------------------------------------------- parties (3 emplacements)
+  // Chaque emplacement a sa clé : SAVE_KEY-1, -2, -3. La partie en cours garde ses options
+  // (nom, difficulté, une seule vie, couleurs du chevalier) et son temps de jeu.
+  const SLOTS = 3;
+  const slotKey = (n) => SAVE_KEY + "-" + n;
+  // couleurs proposées, prises dans la palette NA16 pour qu'elles restent fidèles
+  const COULEURS = {
+    cape:   [["#9d303b", "Pourpre"], ["#17434b", "Nuit"], ["#647d34", "Forêt"], ["#70377f", "Améthyste"], ["#9a6348", "Rouille"], ["#3e2137", "Corbeau"]],
+    tabard: [["#34859d", "Azur"], ["#9d303b", "Écarlate"], ["#647d34", "Mousse"], ["#70377f", "Royal"], ["#e4943a", "Ocre"], ["#f5edba", "Ivoire"]],
+    plume:  [["#b8402e", "Rouge"], ["#f5edba", "Blanc"], ["#e4943a", "Orange"], ["#c0c741", "Or"], ["#7ec4c1", "Ciel"], ["#70377f", "Violet"]],
+  };
+  const NOMS_COUL = { cape: "Cape", tabard: "Tabard", plume: "Plumet" };
+  const DIFFS = {
+    facile:    { nom: "Facile", coeurs: 5, coup: 0, coeurChance: 0.4, or: 1.5, desc: "5 cœurs au départ, plus de cœurs et d'or laissés par les ennemis." },
+    normal:    { nom: "Normal", coeurs: 3, coup: 0, coeurChance: 0.22, or: 1, desc: "L'aventure telle qu'elle a été pensée." },
+    difficile: { nom: "Difficile", coeurs: 3, coup: 1, coeurChance: 0.1, or: 1, desc: "Les ennemis frappent plus fort et les cœurs sont rares." },
+  };
+  const KNIGHT_BASE = { armure: true, peau: "#e2b48a", cheveux: "#5a3a22", cape: "#9d303b", tabard: "#34859d", plume: "#b8402e" };
+  function partieParDefaut(slot) {
+    return { slot, nom: "Partie " + slot, diff: "normal", uneVie: false,
+      couleurs: { cape: KNIGHT_BASE.cape, tabard: KNIGHT_BASE.tabard, plume: KNIGHT_BASE.plume },
+      temps: 0, date: Date.now(), cree: Date.now() };
+  }
+  let partie = null;
+  let lookChevalier = Object.assign({}, KNIGHT_BASE);
+  function majLook() { lookChevalier = Object.assign({}, KNIGHT_BASE, partie ? partie.couleurs : {}); }
+  const diff = () => DIFFS[(partie && partie.diff) || "normal"] || DIFFS.normal;
+
+  function lireSlot(n) {
+    try { const d = JSON.parse(localStorage.getItem(slotKey(n))); return d && d.player ? d : null; } catch (e) { return null; }
+  }
+  function dernierSlot() {
+    let best = 0, bd = -1;
+    for (let n = 1; n <= SLOTS; n++) { const d = lireSlot(n); if (d) { const t = (d.partie && d.partie.date) || 0; if (t > bd) { bd = t; best = n; } } }
+    return best;
+  }
+  function slotLibre() { for (let n = 1; n <= SLOTS; n++) if (!lireSlot(n)) return n; return 0; }
+  function effacerSlot(n) { try { localStorage.removeItem(slotKey(n)); } catch (e) {} }
+  // l'ancienne sauvegarde unique (avant les emplacements) devient la partie 1
+  (function migrer() {
+    try {
+      const old = localStorage.getItem(SAVE_KEY);
+      if (!old) return;
+      if (!localStorage.getItem(slotKey(1))) {
+        const d = JSON.parse(old);
+        if (d && d.player) { d.partie = partieParDefaut(1); localStorage.setItem(slotKey(1), JSON.stringify(d)); }
+      }
+      localStorage.removeItem(SAVE_KEY);
+    } catch (e) {}
+  })();
+
   // ---------------------------------------------------------------- sauvegarde
   function freshWorld() {
     return { flags: {}, vus: {}, coffres: {}, ramasse: {}, heure: "jour", chapitre: 1, kills: {} };
@@ -121,9 +172,12 @@
     return q;
   }
   function save() {
-    if (state === "title") return;
+    if (state === "title" || !partie || partie.morte) return false;
+    partie.date = Date.now();
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({
+      localStorage.setItem(slotKey(partie.slot), JSON.stringify({
+        partie: { nom: partie.nom, diff: partie.diff, uneVie: partie.uneVie, couleurs: partie.couleurs,
+          temps: Math.round(partie.temps), date: partie.date, cree: partie.cree },
         mapId,
         player: {
           x: player.x, y: player.y, dir: player.dir,
@@ -134,11 +188,10 @@
         },
         quest, world, shopBought,
       }));
-    } catch (e) {}
+      return true;
+    } catch (e) { return false; }
   }
-  function hasSave() {
-    try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
-  }
+  function hasSave() { return dernierSlot() > 0; }
   function resetPlayer() {
     Object.assign(player, {
       dir: "down", hp: 3, maxHp: 3, gold: 0, level: 1, xp: 0, force: 0,
@@ -146,10 +199,13 @@
       iframe: 0, attack: 0, spin: 0, dash: 0, kb: { x: 0, y: 0 }, moving: false,
     });
   }
-  function loadGame() {
-    let d;
-    try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { d = null; }
+  function loadGame(n) {
+    n = n || dernierSlot();
+    const d = n ? lireSlot(n) : null;
     if (!d) return newGame();
+    partie = Object.assign(partieParDefaut(n), d.partie || {}, { slot: n, morte: false });
+    partie.couleurs = Object.assign(partieParDefaut(n).couleurs, partie.couleurs || {});
+    majLook();
     resetPlayer();
     const p = d.player || {};
     Object.assign(player, {
@@ -166,8 +222,16 @@
     refreshQuests();
     startPlay();
   }
-  function newGame() {
+  // opts : { slot, nom, diff, uneVie, couleurs } (tout est optionnel)
+  function newGame(opts) {
+    opts = opts || {};
+    const slot = opts.slot || slotLibre() || 1;
+    partie = Object.assign(partieParDefaut(slot), opts, { slot, temps: 0, date: Date.now(), cree: Date.now(), morte: false });
+    partie.couleurs = Object.assign(partieParDefaut(slot).couleurs, opts.couleurs || {});
+    if (!DIFFS[partie.diff]) partie.diff = "normal";
+    majLook();
     resetPlayer();
+    player.maxHp = player.hp = diff().coeurs;
     quest = freshQuests();
     world = freshWorld();
     shopBought = {};
@@ -175,6 +239,7 @@
     enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
     refreshQuests();
     startPlay();
+    save();                                   // l'emplacement est pris dès le départ
     runScript(R.prologue, "", showFirstHint);
   }
   function showFirstHint() {
@@ -835,12 +900,29 @@
     if (state !== "play") return;
     state = "menu";
     renderMenu();
+    renderMenuPartie();
     menuEl.hidden = false;
   }
   document.getElementById("btn-resume").addEventListener("click", () => { menuEl.hidden = true; state = "play"; });
   document.getElementById("btn-quit").addEventListener("click", () => {
-    menuEl.hidden = true; save(); showTitle();
+    menuEl.hidden = true; save(); fadeTo(showTitle);
   });
+  // sauvegarde à la main (en plus de l'automatique)
+  const saveBtn = document.getElementById("btn-save");
+  let saveBtnT = 0;
+  saveBtn.addEventListener("click", () => {
+    const ok = save();
+    saveBtn.textContent = ok ? "Sauvegardé ✓" : "Échec…";
+    saveBtn.classList.toggle("done", ok);
+    renderMenuPartie();
+    clearTimeout(saveBtnT);
+    saveBtnT = setTimeout(() => { saveBtn.textContent = "Sauvegarder"; saveBtn.classList.remove("done"); }, 1600);
+  });
+  function renderMenuPartie() {
+    const el = document.getElementById("menu-partie");
+    if (!partie) { el.textContent = ""; return; }
+    el.textContent = partie.nom + " · " + diff().nom + (partie.uneVie ? " · une seule vie" : "") + " · " + fmtTemps(partie.temps);
+  }
   document.getElementById("menu-btn").addEventListener("click", () => {
     if (state === "play") openMenu();
   });
@@ -877,33 +959,201 @@
   const overEl = document.getElementById("over");
   const hudEl = document.getElementById("hud");
   const padEl = document.getElementById("pad");
-  function saveSummary() {
-    try {
-      const d = JSON.parse(localStorage.getItem(SAVE_KEY));
-      if (!d) return null;
-      const name = (MAPS[d.mapId] && MAPS[d.mapId].name) || "En chemin";
-      const gold = (d.player && d.player.gold) || 0;
-      let q = 0;
-      for (const id in (d.quest || {})) { const st = d.quest[id].state; if (st === "active" || st === "ready") q++; }
-      const qt = q === 0 ? "aucune quête en cours" : q === 1 ? "1 quête" : q + " quêtes";
-      return name + " · " + gold + " or · " + qt;
-    } catch (e) { return null; }
+  function fmtTemps(s) {
+    s = Math.max(0, Math.round(s || 0));
+    if (s < 60) return "< 1\u00a0min";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "\u00a0min";
+    return Math.floor(m / 60) + "\u00a0h\u00a0" + String(m % 60).padStart(2, "0");
   }
+  function fmtDate(t) {
+    if (!t) return "";
+    const d = new Date(t), now = new Date();
+    const jour = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const ecart = Math.round((jour(now) - jour(d)) / 86400000);
+    const h = d.getHours() + "\u00a0h\u00a0" + String(d.getMinutes()).padStart(2, "0");
+    if (ecart === 0) return "aujourd'hui, " + h;
+    if (ecart === 1) return "hier, " + h;
+    const mois = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+    return d.getDate() + " " + mois[d.getMonth()] + (d.getFullYear() !== now.getFullYear() ? " " + d.getFullYear() : "");
+  }
+  function lieuDe(d) { return (MAPS[d.mapId] && MAPS[d.mapId].name) || "En chemin"; }
+
   function showTitle() {
     state = "title";
+    partie = null;
     titleEl.hidden = false;
     hudEl.hidden = true;
     padEl.hidden = true;
-    const has = hasSave();
-    document.getElementById("btn-continue").hidden = !has;
+    overEl.hidden = true;
+    fermerPanneaux(true);
+    const last = dernierSlot();
+    document.getElementById("btn-continue").hidden = !last;
+    document.getElementById("btn-parties").hidden = !last;
+    document.getElementById("btn-new").hidden = !!last;
     const csub = document.getElementById("continue-sub");
-    const sum = has ? saveSummary() : null;
-    if (sum) { csub.textContent = sum; csub.hidden = false; } else csub.hidden = true;
+    const d = last ? lireSlot(last) : null;
+    if (d) {
+      const P = d.partie || {};
+      csub.textContent = (P.nom || "Partie " + last) + " · " + lieuDe(d) + " · Nv " + ((d.player && d.player.level) || 1);
+      csub.hidden = false;
+    } else csub.hidden = true;
     // relance la séquence d'apparition
     titleEl.classList.remove("animate");
     void titleEl.offsetWidth;
     titleEl.classList.add("animate");
   }
+
+  // ---- panneaux « Parties » et « Nouvelle partie » : ils glissent depuis la droite
+  // et repartent par la droite (même chemin à l'aller et au retour)
+  const slotsEl = document.getElementById("slots");
+  const setupEl = document.getElementById("setup");
+  const panneaux = [];                       // pile des panneaux ouverts
+  function ouvrirPanneau(el) {
+    if (panneaux.includes(el)) return;
+    const sous = panneaux[panneaux.length - 1];
+    if (sous) sous.classList.add("sous");
+    panneaux.push(el);
+    el.hidden = false;
+    void el.offsetWidth;
+    el.classList.add("open");
+  }
+  function fermerPanneau() {
+    const el = panneaux.pop();
+    if (!el) return;
+    const sous = panneaux[panneaux.length - 1];
+    if (sous) sous.classList.remove("sous");
+    el.classList.remove("open");
+    setTimeout(() => { if (!el.classList.contains("open")) el.hidden = true; }, REDUCED ? 0 : 340);
+  }
+  function fermerPanneaux(net) {
+    while (panneaux.length) {
+      const el = panneaux.pop();
+      el.classList.remove("open", "sous");
+      if (net) el.hidden = true; else setTimeout(() => { if (!el.classList.contains("open")) el.hidden = true; }, 340);
+    }
+  }
+  for (const b of document.querySelectorAll("[data-back]")) b.addEventListener("click", fermerPanneau);
+
+  // petit chevalier dessiné dans un canvas (cartes de sauvegarde, aperçu des options)
+  function dessinerChevalier(cv, couleurs, dir, k, pose) {
+    const c = cv.getContext("2d");
+    if (!cv._pal && window.Palette) { Palette.brancher(c); cv._pal = true; }
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const w = cv.clientWidth || cv.width, h = cv.clientHeight || cv.height;
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, cv.width, cv.height);
+    c.setTransform(k * dpr, 0, 0, k * dpr, 0, 0);
+    const W = w / k, H = h / k;
+    c.fillStyle = "rgba(10,6,4,.35)";
+    c.beginPath(); c.ellipse(W / 2, H - 3, 5.5, 1.8, 0, 0, 7); c.fill();
+    Persos.dessiner(c, W / 2, H - 3, Object.assign({}, KNIGHT_BASE, couleurs), Object.assign({ dir }, pose || {}), k * dpr);
+  }
+
+  // ---- liste des 3 emplacements
+  const slotList = document.getElementById("slot-list");
+  function renderSlots() {
+    slotList.innerHTML = "";
+    for (let n = 1; n <= SLOTS; n++) {
+      const d = lireSlot(n);
+      const card = document.createElement("div");
+      card.className = "slot" + (d ? "" : " vide");
+      if (!d) {
+        card.innerHTML = '<button type="button" class="slot-new"><span class="plus">+</span><span><b>Nouvelle partie</b><i>Emplacement ' + n + "</i></span></button>";
+        card.querySelector("button").addEventListener("click", () => ouvrirSetup(n));
+      } else {
+        const P = Object.assign(partieParDefaut(n), d.partie || {});
+        const p = d.player || {};
+        const ch = (d.world && d.world.chapitre) || 1;
+        const arme = R.armes[p.arme] || R.armes.bois;
+        const D = DIFFS[P.diff] || DIFFS.normal;
+        card.innerHTML =
+          '<button type="button" class="slot-go">' +
+            '<canvas class="slot-cv" aria-hidden="true"></canvas>' +
+            '<span class="slot-t">' +
+              '<span class="slot-nom"><b>' + esc(P.nom) + '</b><em class="badge d-' + P.diff + '">' + D.nom + "</em>" + (P.uneVie ? '<em class="badge vie">1 vie</em>' : "") + "</span>" +
+              '<span class="slot-lieu">' + esc(lieuDe(d)) + " · Chapitre " + ch + "</span>" +
+              '<span class="slot-stats"><span>❤️ ' + (p.hp || 0) + "/" + (p.maxHp || 3) + "</span><span>Nv " + (p.level || 1) + '</span><span class="or">◆ ' + (p.gold || 0) + "</span><span>" + (arme ? arme.icone : "") + "</span></span>" +
+              '<span class="slot-date">' + fmtTemps(P.temps) + " de jeu · " + fmtDate(P.date) + "</span>" +
+            "</span>" +
+          "</button>" +
+          '<button type="button" class="slot-del" aria-label="Effacer la partie ' + esc(P.nom) + '">🗑</button>' +
+          '<div class="slot-conf" hidden><span>Effacer « ' + esc(P.nom) + ' » ?</span><button type="button" class="c-non">Annuler</button><button type="button" class="c-oui">Effacer</button></div>';
+        card.querySelector(".slot-go").addEventListener("click", () => fadeTo(() => { fermerPanneaux(true); loadGame(n); }));
+        const conf = card.querySelector(".slot-conf");
+        card.querySelector(".slot-del").addEventListener("click", () => { conf.hidden = false; card.classList.add("confirm"); });
+        conf.querySelector(".c-non").addEventListener("click", () => { conf.hidden = true; card.classList.remove("confirm"); });
+        conf.querySelector(".c-oui").addEventListener("click", () => {
+          effacerSlot(n);
+          renderSlots();
+          if (!dernierSlot()) { fermerPanneau(); showTitle(); }
+        });
+        requestAnimationFrame(() => dessinerChevalier(card.querySelector(".slot-cv"), P.couleurs, "down", 2.1, { breathe: 0 }));
+      }
+      slotList.appendChild(card);
+    }
+  }
+  function ouvrirSlots() { renderSlots(); ouvrirPanneau(slotsEl); }
+
+  // ---- options de la nouvelle partie
+  const cfg = { slot: 1, nom: "", diff: "normal", uneVie: false, couleurs: {} };
+  const nomEl = document.getElementById("setup-nom");
+  const setupCv = document.getElementById("setup-cv");
+  const diffBox = document.getElementById("setup-diff");
+  const coulBox = document.getElementById("setup-coul");
+  const vieBtn = document.getElementById("setup-vie");
+  for (const id of Object.keys(DIFFS)) {
+    const b = document.createElement("button");
+    b.type = "button"; b.dataset.d = id; b.setAttribute("role", "radio"); b.textContent = DIFFS[id].nom;
+    b.addEventListener("click", () => { cfg.diff = id; majSetup(); });
+    diffBox.appendChild(b);
+  }
+  for (const part of Object.keys(COULEURS)) {
+    const row = document.createElement("div");
+    row.className = "coul";
+    row.innerHTML = '<span class="cl">' + NOMS_COUL[part] + "</span>";
+    const sw = document.createElement("div");
+    sw.className = "sws"; sw.setAttribute("role", "radiogroup"); sw.setAttribute("aria-label", NOMS_COUL[part]);
+    for (const [hex, nom] of COULEURS[part]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "swc"; b.dataset.p = part; b.dataset.c = hex;
+      b.setAttribute("role", "radio"); b.setAttribute("aria-label", nom); b.title = nom;
+      b.style.setProperty("--c", window.Palette ? Palette.snap(hex) : hex);
+      b.addEventListener("click", () => { cfg.couleurs[part] = hex; setupTour = 0; majSetup(); });
+      sw.appendChild(b);
+    }
+    row.appendChild(sw);
+    coulBox.appendChild(row);
+  }
+  vieBtn.addEventListener("click", () => { cfg.uneVie = !cfg.uneVie; majSetup(); });
+  nomEl.addEventListener("input", () => { cfg.nom = nomEl.value; });
+  function majSetup() {
+    for (const b of diffBox.children) b.setAttribute("aria-checked", b.dataset.d === cfg.diff ? "true" : "false");
+    document.getElementById("setup-diff-d").textContent = DIFFS[cfg.diff].desc;
+    for (const b of coulBox.querySelectorAll(".swc")) b.setAttribute("aria-checked", cfg.couleurs[b.dataset.p] === b.dataset.c ? "true" : "false");
+    vieBtn.setAttribute("aria-checked", cfg.uneVie ? "true" : "false");
+  }
+  function ouvrirSetup(slot) {
+    const P = partieParDefaut(slot);
+    Object.assign(cfg, { slot, nom: "", diff: "normal", uneVie: false, couleurs: Object.assign({}, P.couleurs) });
+    nomEl.value = ""; nomEl.placeholder = P.nom;
+    setupTour = 0;
+    majSetup();
+    ouvrirPanneau(setupEl);
+  }
+  // l'aperçu tourne sur lui-même : face, gauche, dos, droite
+  let setupTour = 0;
+  const TOUR = ["down", "left", "up", "right"];
+  function dessinerApercu(dt) {
+    if (setupEl.hidden) return;
+    setupTour += dt;
+    const dir = TOUR[Math.floor(setupTour / 75) % 4];
+    dessinerChevalier(setupCv, cfg.couleurs, dir, 3.6, { breathe: Math.sin(time * 0.06), t: time });
+  }
+  document.getElementById("setup-go").addEventListener("click", () => {
+    const opts = { slot: cfg.slot, nom: (cfg.nom || "").trim() || "Partie " + cfg.slot, diff: cfg.diff, uneVie: cfg.uneVie, couleurs: Object.assign({}, cfg.couleurs) };
+    fadeTo(() => { fermerPanneaux(true); newGame(opts); });
+  });
 
   const fadeEl = document.getElementById("fade");
   const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -957,10 +1207,12 @@
     state = "play";
     updateHud();
   }
-  document.getElementById("btn-new").addEventListener("click", () => fadeTo(newGame));
-  document.getElementById("btn-continue").addEventListener("click", () => fadeTo(loadGame));
+  document.getElementById("btn-new").addEventListener("click", () => ouvrirSetup(slotLibre() || 1));
+  document.getElementById("btn-parties").addEventListener("click", ouvrirSlots);
+  document.getElementById("btn-continue").addEventListener("click", () => fadeTo(() => loadGame(dernierSlot())));
   document.getElementById("btn-revive").addEventListener("click", () => fadeTo(() => {
     overEl.hidden = true;
+    if (partie && partie.morte) { showTitle(); return; }   // une seule vie : retour au titre
     player.hp = player.maxHp;
     player.iframe = 60;
     enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
@@ -969,8 +1221,13 @@
   function gameOver() {
     state = "over";
     dlgEl.hidden = true; menuEl.hidden = true; shopEl.hidden = true; bossEl.hidden = true;
-    document.getElementById("over-sub").textContent =
-      "Tu gardes ton or (" + player.gold + ") et tes quêtes. Repose-toi et repars.";
+    const morte = !!(partie && partie.uneVie);
+    if (morte) { effacerSlot(partie.slot); partie.morte = true; }
+    document.getElementById("over-t").textContent = morte ? "Ta légende s'achève…" : "Tu es tombé…";
+    document.getElementById("over-sub").textContent = morte
+      ? "Partie à une seule vie : « " + partie.nom + " » est effacée. Tu avais atteint le niveau " + player.level + "."
+      : "Tu gardes ton or (" + player.gold + ") et tes quêtes. Repose-toi et repars.";
+    document.getElementById("btn-revive").textContent = morte ? "Retour au titre" : "Se relever au village";
     overEl.hidden = false;
   }
 
@@ -1068,11 +1325,13 @@
   // clavier (test / desktop)
   const keys = {};
   addEventListener("keydown", (e) => {
+    if (e.target && e.target.tagName === "INPUT") { if (e.key === "Enter") e.target.blur(); return; }
     keys[e.key.toLowerCase()] = true;
     const k = e.key.toLowerCase();
+    if (state === "title" && panneaux.length) { if (k === "escape") fermerPanneau(); return; }
     if (state === "dialogue" && scr && scr.mode === "choice" && k >= "1" && k <= "9") { choose(+k - 1); return; }
     if (state === "dialogue" && (k === " " || k === "enter" || k === "e" || k === "j")) { e.preventDefault(); advanceDialogue(); return; }
-    if (state === "title" && (k === "enter" || k === " ")) { fadeTo(hasSave() ? loadGame : newGame); return; }
+    if (state === "title" && (k === "enter" || k === " ")) { e.preventDefault(); document.getElementById(hasSave() ? "btn-continue" : "btn-new").click(); return; }
     if (state === "over" && (k === "enter" || k === " ")) { document.getElementById("btn-revive").click(); return; }
     if (state === "play") {
       if (k === "j" || k === " ") { e.preventDefault(); input.attack = true; }
@@ -1372,7 +1631,7 @@
       // contact avec le joueur
       if (e.flash <= 0 && e.stun <= 0 && player.iframe <= 0 && player.dash <= 0 && dist < e.r + 5) {
         const before = player.hp;
-        player.hp -= e.dmg + (e.ch.st === "dash" ? 1 : 0);
+        player.hp -= e.dmg + (e.ch.st === "dash" ? 1 : 0) + diff().coup;
         player.iframe = 50;
         hurtFx = 20;
         shake = Math.max(shake, 3);
@@ -1397,12 +1656,12 @@
     if (e.def.unique) world.flags[e.def.unique] = true;
     for (const it of e.def.butin || []) pickups.push({ kind: "item", item: it, x: e.x, y: e.y, t: 0 });
     const [lo, hi] = e.gold;
-    const g = lo + ((Math.random() * (hi - lo + 1)) | 0);
+    const g = Math.round((lo + ((Math.random() * (hi - lo + 1)) | 0)) * diff().or);
     for (let i = 0; i < g; i++) {
       const a = Math.random() * Math.PI * 2, v = 0.6 + Math.random() * 1.2;
       pickups.push({ kind: "coin", x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, z: 0, vz: 1.6 + Math.random(), t: 0, v: 1 });
     }
-    if (Math.random() < 0.22 && player.hp < player.maxHp) pickups.push({ kind: "heart", x: e.x, y: e.y, t: 0 });
+    if (Math.random() < diff().coeurChance && player.hp < player.maxHp) pickups.push({ kind: "heart", x: e.x, y: e.y, t: 0 });
     if (e.def.boss) { shake = 9; hitStop = 12; }
     onEnemyKilled(e.type);
     if (e.def.surMort) e.def.surMort(S);
@@ -1679,7 +1938,6 @@
   const footDust = [];
   let lastStepSign = 0;
 
-  const KNIGHT_LOOK = { armure: true, peau: "#e2b48a", cheveux: "#5a3a22", cape: "#8a2c2a", tabard: "#2f4f8a", plume: "#b8402e" };
   function drawKnight() {
     // éclair rouge quand on encaisse : 2 pulses, le chevalier reste visible
     const ifr = player.iframe;
@@ -1745,7 +2003,7 @@
     const restBehind = d === "up" && atk <= 0 && player.spin <= 0;
     if (restBehind) drawArme();
     const flow = (g * 3.6) + Math.sin(time * 0.18 + wc) * (0.7 + g * 1.4);
-    const info = Persos.dessiner(ctx, x, y + 9, KNIGHT_LOOK,
+    const info = Persos.dessiner(ctx, x, y + 9, lookChevalier,
       { dir: d, w: wc, gait: g, breathe, flow, t: time, flash: hurtTint }, DPR);
     if (!restBehind) drawArme();
     ctx.restore(); // roulis
@@ -1881,72 +2139,21 @@
         ctx.beginPath(); ctx.moveTo(x - e.ch.vx * 12 + ox, y - e.ch.vy * 12 + oy); ctx.lineTo(x - e.ch.vx * 26 + ox, y - e.ch.vy * 26 + oy); ctx.stroke();
       }
     }
-    if (e.dessin === "slime") {
-      const wob = Math.sin(time * 0.1 + e.x) * 1.2;
-      if (hit) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(x, y, 8, 6.5 - wob * 0.3, 0, 0, 7); ctx.fill(); }
-      else {
-        const g = ctx.createRadialGradient(x - 3, y - 3, 1, x, y + 1, 9);
-        g.addColorStop(0, "rgba(160,220,150,.95)"); g.addColorStop(0.55, "rgba(95,175,90,.94)"); g.addColorStop(1, "rgba(45,110,50,.96)");
-        ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(x, y, 8, 6.5 - wob * 0.3, 0, 0, 7); ctx.fill();
-        ctx.fillStyle = "rgba(30,70,30,.35)"; ctx.beginPath(); ctx.arc(x + 3, y + 2.5, 1.6, 0, 7); ctx.arc(x - 1, y + 3.5, 0.9, 0, 7); ctx.fill();
-        ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.beginPath(); ctx.ellipse(x - 3, y - 2.5, 2.4, 1.5, -0.5, 0, 7); ctx.fill();
-        ctx.strokeStyle = "rgba(255,232,170,.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y + 1, 7.4, 0.3, 2.6); ctx.stroke();
-      }
-      ctx.fillStyle = "#0f2410"; ctx.beginPath(); ctx.arc(x - 2.6, y, 1.1, 0, 7); ctx.arc(x + 2.6, y, 1.1, 0, 7); ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(x - 3, y - 0.5, 0.5, 0, 7); ctx.fill();
-    } else if (e.dessin === "loup") {
-      const lit = hit ? "#fff" : "#9a9ea6", mid = hit ? "#fff" : "#6b6f78", dk = hit ? "#fff" : "#43464e";
-      const left = e.dir === "left";
-      const run = Math.sin(time * 0.35 + e.x) * (Math.hypot(e.kb.x, e.kb.y) > 0.1 ? 0 : 1.6);
-      // pattes
-      ctx.fillStyle = dk;
-      for (const [lx, ph] of [[-5, 0], [-2, Math.PI], [2, 0], [5, Math.PI]]) ctx.fillRect(x + lx - 0.8, y + 3 + Math.sin(time * 0.35 + ph) * 0.8, 1.6, 4);
-      // queue
-      ctx.strokeStyle = mid; ctx.lineWidth = 2.4; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.moveTo(x + (left ? 6 : -6), y - 1); ctx.quadraticCurveTo(x + (left ? 10 : -10), y - 4 + run, x + (left ? 12 : -12), y - 1 + run); ctx.stroke();
-      ctx.fillStyle = lgV(x, y - 4, y + 5, lit, mid, dk);
-      roundRectP(x - 7, y - 4, 14, 9, 4); ctx.fill();
-      const hx = left ? x - 7 : x + 3;
-      orb(hx + (left ? -1 : 1), y - 3, 3.2, lit, mid, dk);
-      ctx.fillStyle = mid;
-      ctx.beginPath(); ctx.moveTo(hx + (left ? -2 : 0), y - 6); ctx.lineTo(hx + (left ? 0 : 2), y - 9); ctx.lineTo(hx + (left ? 2 : 4), y - 6); ctx.fill();
-      ctx.fillStyle = dk; ctx.beginPath(); ctx.ellipse(hx + (left ? -4.5 : 6.5), y - 2.4, 2, 1.4, 0, 0, 7); ctx.fill();   // museau
-      ctx.fillStyle = "rgba(210,214,220,.6)"; ctx.fillRect(x - 5, y + 2, 10, 2);
-      ctx.fillStyle = "#f2c14e"; ctx.beginPath(); ctx.arc(hx + (left ? -1 : 3), y - 3.4, 0.9, 0, 7); ctx.fill();
-      ctx.strokeStyle = "rgba(255,224,165,.4)"; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.arc(x, y - 1, 7, -2.4, -0.6); ctx.stroke();
-    } else if (e.dessin === "brute") {
-      const lit = hit ? "#fff" : "#88a55e", mid = hit ? "#fff" : "#5e7a3e", dk = hit ? "#fff" : "#3c5228";
-      const br = Math.sin(time * 0.08) * 0.8;
-      // cape rouge d'Aldric, en lambeaux
-      ctx.fillStyle = hit ? "#fff" : "#7c2f28";
-      ctx.beginPath(); ctx.moveTo(x - 10, y - 8);
-      for (let i = 0; i <= 6; i++) ctx.lineTo(x - 11 + i * 3.7, y + 8 + ((i & 1) ? 3 : 0) + Math.sin(time * 0.15 + i) * 0.8);
-      ctx.lineTo(x + 10, y - 8); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = lgV(x, y - 8, y + 6, lit, mid, dk);
-      roundRectP(x - 9, y - 8 + br, 18, 14, 5); ctx.fill();
-      orb(x - 8, y - 6 + br, 3.5, lit, mid, dk); orb(x + 8, y - 6 + br, 3.5, lit, mid, dk);
-      ctx.fillStyle = "#4a3722"; ctx.fillRect(x - 9, y + 3, 18, 3);
-      // cornes + défenses
-      ctx.fillStyle = "#e8dcc0";
-      ctx.beginPath(); ctx.moveTo(x - 5, y - 8 + br); ctx.lineTo(x - 8, y - 14 + br); ctx.lineTo(x - 3, y - 9 + br); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(x + 5, y - 8 + br); ctx.lineTo(x + 8, y - 14 + br); ctx.lineTo(x + 3, y - 9 + br); ctx.fill();
-      ctx.fillRect(x - 3.5, y - 0.5, 1.4, 2.4); ctx.fillRect(x + 2.1, y - 0.5, 1.4, 2.4);
-      const eyeC = e.comportement === "charge" ? "#ff5a3a" : "#1a120a";
-      ctx.fillStyle = eyeC; ctx.beginPath(); ctx.arc(x - 3, y - 3 + br, 1.3, 0, 7); ctx.arc(x + 3, y - 3 + br, 1.3, 0, 7); ctx.fill();
-      ctx.strokeStyle = "rgba(255,224,165,.4)"; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.arc(x - 1, y - 3, 10, -2.5, -0.5); ctx.stroke();
-    }
+    // dessin : js/ennemis.js (renvoie le haut de la tête, pour la barre de vie et les étoiles)
+    const top = Ennemis.dessiner(ctx, x, y, e, {
+      t: time, dpr: DPR, hit,
+      menace: Math.hypot(player.x - e.x, player.y - e.y) < e.aggro,
+    });
     // petite barre de vie (ennemis normaux blessés ; les boss ont la grande barre)
     if (!e.def.boss && e.hp < e.maxHp) {
-      ctx.fillStyle = "rgba(0,0,0,.45)"; roundRectP(x - 7, y - e.r - 7, 14, 2.4, 1.2); ctx.fill();
-      ctx.fillStyle = "#e0b14a"; roundRectP(x - 7, y - e.r - 7, 14 * Math.max(0, e.hp) / e.maxHp, 2.4, 1.2); ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,.45)"; roundRectP(x - 7, top - 4.5, 14, 2.4, 1.2); ctx.fill();
+      ctx.fillStyle = "#e0b14a"; roundRectP(x - 7, top - 4.5, 14 * Math.max(0, e.hp) / e.maxHp, 2.4, 1.2); ctx.fill();
     }
     // sonné : étoiles qui tournent
     if (e.stun > 0) {
       for (let i = 0; i < 3; i++) {
         const a = time * 0.12 + i * 2.1;
-        drawStar(x + Math.cos(a) * 7, y - e.r - 5 + Math.sin(a) * 2.2, 1.8, "#ffe08a");
+        drawStar(x + Math.cos(a) * 7, top - 2.5 + Math.sin(a) * 2.2, 1.8, "#ffe08a");
       }
     }
   }
@@ -1956,41 +2163,15 @@
     ctx.closePath(); ctx.fill();
   }
 
-  // le chevalier de ronces (apparition)
+  // le chevalier de ronces (apparition) — dessin : js/ennemis.js
   function drawRonces(n) {
     const x = px(n.x * TILE + TILE / 2), y = py(n.y * TILE + TILE / 2);
     n.def._t = (n.def._t || 0) + 1;
     const a = Math.min(1, n.def._t / 60);
     ctx.save(); ctx.globalAlpha = a;
     castShadow(n.x * TILE + 8, n.y * TILE + 14, 11, 5);
-    // corps : branches noueuses
-    ctx.lineCap = "round";
-    const sway = Math.sin(time * 0.04) * 0.6;
-    const bran = (x0, y0, x1, y1, w) => { ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo((x0 + x1) / 2 + sway, (y0 + y1) / 2 - 1, x1, y1); ctx.stroke(); };
-    ctx.strokeStyle = "#1c1712";
-    bran(x - 3, y + 8, x - 2, y - 8, 3); bran(x + 3, y + 8, x + 2, y - 8, 3);
-    bran(x - 2, y - 6, x - 9, y + 2, 2); bran(x + 2, y - 6, x + 10, y - 1, 2);
-    bran(x + 10, y - 1, x + 13, y - 6, 1.2); bran(x - 9, y + 2, x - 12, y - 1, 1.2);
-    ctx.fillStyle = "#231c15"; roundRectP(x - 5, y - 10, 10, 12, 3); ctx.fill();
-    // heaume d'écorce + couronne d'épines
-    orb(x, y - 13, 4.6, "#3a2e22", "#241c14", "#120d09");
-    ctx.strokeStyle = "#2c241b"; ctx.lineWidth = 1;
-    for (let i = -3; i <= 3; i++) { ctx.beginPath(); ctx.moveTo(x + i * 1.3, y - 16); ctx.lineTo(x + i * 2, y - 20 - (i & 1) * 2); ctx.stroke(); }
-    // épines
-    ctx.fillStyle = "#3a2e22";
-    for (let i = 0; i < 7; i++) {
-      const tx = x - 5 + (i * 37 % 10), ty = y - 9 + (i * 23 % 16);
-      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(tx + (i & 1 ? 3 : -3), ty - 1.5); ctx.lineTo(tx, ty + 1.5); ctx.fill();
-    }
-    // yeux-braises
-    const fl = 0.75 + 0.25 * Math.sin(time * 0.3);
-    ctx.save(); ctx.globalCompositeOperation = "screen";
-    const g = ctx.createRadialGradient(x, y - 13, 0, x, y - 13, 10);
-    g.addColorStop(0, "rgba(255,140,40," + 0.55 * fl + ")"); g.addColorStop(1, "rgba(255,140,40,0)");
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y - 13, 10, 0, 7); ctx.fill(); ctx.restore();
-    ctx.fillStyle = "rgba(255,170,60," + fl + ")";
-    ctx.beginPath(); ctx.ellipse(x - 1.7, y - 13, 1.1, 0.7, 0, 0, 7); ctx.ellipse(x + 1.7, y - 13, 1.1, 0.7, 0, 0, 7); ctx.fill();
     ctx.restore();
+    Ennemis.ronces(ctx, x, y + 8.5, { t: time, dpr: DPR, alpha: a });
   }
 
   // ---- PNJ : silhouette construite d'après `look` (contenu/personnages.js)
@@ -2835,13 +3016,15 @@
     }
   }
   function frame(now) {
+    const last0 = last;
     surveillePerf(now - last);
     let dt = (now - last) / 16.667;
     last = now;
     if (dt > 3) dt = 3;
     update(dt);
-    if (state === "title") renderTitle();
+    if (state === "title") { renderTitle(); dessinerApercu(dt); }
     else render();
+    if (partie && !partie.morte && state !== "title" && state !== "over") partie.temps += Math.min(now - last0, 250) / 1000;
     if (trans) drawIris();
     requestAnimationFrame(frame);
   }

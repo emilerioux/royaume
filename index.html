@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Quête du Chevalier</title>
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="theme-color" content="#1b1410">
@@ -80,6 +80,7 @@
         <div class="title-actions">
           <button id="btn-continue" class="big" hidden>Continuer</button>
           <p id="continue-sub" hidden></p>
+          <button id="btn-parties" class="ghost" hidden>Toutes les parties</button>
           <button id="btn-new" class="big">Nouvelle partie</button>
         </div>
       </div>
@@ -87,9 +88,45 @@
       <span class="version">v2 · L'épée dans la pierre</span>
     </div>
 
+    <!-- Parties sauvegardées (3 emplacements) -->
+    <div id="slots" class="panel" hidden>
+      <header class="pbar">
+        <button class="pback" type="button" data-back aria-label="Retour">‹</button>
+        <h2>Parties</h2>
+        <span></span>
+      </header>
+      <div id="slot-list" class="pbody"></div>
+    </div>
+
+    <!-- Nouvelle partie : options -->
+    <div id="setup" class="panel" hidden>
+      <header class="pbar">
+        <button class="pback" type="button" data-back aria-label="Retour">‹</button>
+        <h2>Nouvelle partie</h2>
+        <span></span>
+      </header>
+      <div class="pbody">
+        <div class="apercu"><canvas id="setup-cv" width="240" height="280" aria-label="Aperçu du chevalier"></canvas></div>
+        <label class="fl" for="setup-nom">Nom de la partie</label>
+        <input id="setup-nom" type="text" maxlength="18" autocomplete="off" spellcheck="false">
+        <div class="fl">Difficulté</div>
+        <div id="setup-diff" class="seg" role="radiogroup" aria-label="Difficulté"></div>
+        <p id="setup-diff-d" class="fd"></p>
+        <div class="fl">Couleurs du chevalier</div>
+        <div id="setup-coul"></div>
+        <div class="fl">Défi</div>
+        <button id="setup-vie" class="opt" type="button" role="switch" aria-checked="false">
+          <span class="ot"><b>Une seule vie</b><span>Si tu tombes, la partie est effacée pour de bon.</span></span>
+          <span class="sw" aria-hidden="true"><i></i></span>
+        </button>
+      </div>
+      <footer class="pfoot"><button id="setup-go" class="big" type="button">Commencer l'aventure</button></footer>
+    </div>
+
     <!-- Journal -->
     <div id="menu" class="screen" hidden>
       <h2>Journal</h2>
+      <p id="menu-partie"></p>
       <div id="menu-stats"></div>
       <div class="scroll">
         <h3>Quêtes</h3>
@@ -102,8 +139,11 @@
         <button id="btn-lefty" class="toggle" type="button" aria-pressed="false">Mode gaucher&nbsp;: <b>Non</b></button>
         <button id="btn-pal" class="toggle" type="button">Couleurs&nbsp;: <b>—</b></button>
       </div>
-      <button id="btn-resume" class="big">Reprendre</button>
-      <button id="btn-quit" class="small">Abandonner (retour au titre)</button>
+      <div class="menu-row">
+        <button id="btn-save" class="ghost" type="button">Sauvegarder</button>
+        <button id="btn-resume" class="big">Reprendre</button>
+      </div>
+      <button id="btn-quit" class="small">Sauvegarder et retour au titre</button>
     </div>
 
     <!-- Échoppe -->
@@ -117,7 +157,7 @@
 
     <!-- Game over -->
     <div id="over" class="screen" hidden>
-      <h2>Tu es tombé…</h2>
+      <h2 id="over-t">Tu es tombé…</h2>
       <p id="over-sub" class="sub"></p>
       <button id="btn-revive" class="big">Se relever au village</button>
     </div>
@@ -126,21 +166,22 @@
   </div>
 
   <!-- socle + contenu (l'histoire) + moteur -->
-  <script src="js/palette.js?v=15"></script>
-  <script src="js/batiments.js?v=15"></script>
-  <script src="js/persos.js?v=15"></script>
-  <script src="js/sol.js?v=15"></script>
-  <script src="js/decor.js?v=15"></script>
-  <script src="js/base.js?v=15"></script>
-  <script src="contenu/cartes.js?v=15"></script>
-  <script src="contenu/objets.js?v=15"></script>
-  <script src="contenu/armes.js?v=15"></script>
-  <script src="contenu/competences.js?v=15"></script>
-  <script src="contenu/ennemis.js?v=15"></script>
-  <script src="contenu/boutique.js?v=15"></script>
-  <script src="contenu/personnages.js?v=15"></script>
-  <script src="contenu/quetes.js?v=15"></script>
-  <script src="contenu/histoire.js?v=15"></script>
-  <script src="game.js?v=15"></script>
+  <script src="js/palette.js?v=16"></script>
+  <script src="js/batiments.js?v=16"></script>
+  <script src="js/persos.js?v=16"></script>
+  <script src="js/ennemis.js?v=16"></script>
+  <script src="js/sol.js?v=16"></script>
+  <script src="js/decor.js?v=16"></script>
+  <script src="js/base.js?v=16"></script>
+  <script src="contenu/cartes.js?v=16"></script>
+  <script src="contenu/objets.js?v=16"></script>
+  <script src="contenu/armes.js?v=16"></script>
+  <script src="contenu/competences.js?v=16"></script>
+  <script src="contenu/ennemis.js?v=16"></script>
+  <script src="contenu/boutique.js?v=16"></script>
+  <script src="contenu/personnages.js?v=16"></script>
+  <script src="contenu/quetes.js?v=16"></script>
+  <script src="contenu/histoire.js?v=16"></script>
+  <script src="game.js?v=16"></script>
 </body>
 </html>

@@ -188,3 +188,17 @@ remplir `rampes` pour choisir à la main la couleur des grandes surfaces (herbe,
 Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("grotte", 8, 6)`,
 `__game.giveWeapon("hache")`, `__game.learnSkill("cri")`, `__game.gainXp(100)`,
 `__game.S.set("piaVu")`, `__game.skip()` (passe le dialogue en cours).
+
+## Parties sauvegardées et options (v16)
+
+- **3 emplacements** : `localStorage` `quete-chevalier-v2-1`, `-2`, `-3`. L'ancienne sauvegarde unique
+  (`quete-chevalier-v2`) devient automatiquement la partie 1.
+- Chaque sauvegarde porte un bloc `partie` : `nom`, `diff` (`facile` | `normal` | `difficile`), `uneVie`,
+  `couleurs` (`cape`, `tabard`, `plume`), `temps` (secondes de jeu), `date`, `cree`.
+- **Difficultés** : table `DIFFS` dans `game.js` — `coeurs` au départ, `coup` (dégâts en plus reçus),
+  `coeurChance` (cœur laissé par un ennemi), `or` (multiplicateur des pièces). Ajouter une ligne = une
+  difficulté de plus dans l'écran d'options.
+- **Couleurs du chevalier** : table `COULEURS` (couleurs de la palette NA16 pour qu'elles restent fidèles).
+- **Une seule vie** : à la mort, l'emplacement est effacé et on revient au titre.
+- Sauvegarde automatique comme avant + bouton « Sauvegarder » dans le journal.
+- Test : `#debug` → `__game.newGame({ slot, nom, diff, uneVie, couleurs })`, `__game.loadGame(n)`.

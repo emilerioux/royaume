@@ -94,6 +94,8 @@
         "#2a1c18": 15, "#4a3024": 2, "#6a4834": 3, "#8a6448": 3,
         // foin
         "#e3c77a": 5, "#c9a24e": 4, "#8f6e2e": 3,
+        // scène de l'écran-titre (collines vertes plutôt que sarcelle)
+        "#6f7c45": 7, "#3f4c2b": 7, "#48532e": 7, "#2c3419": 2,
       },
     },
   };
