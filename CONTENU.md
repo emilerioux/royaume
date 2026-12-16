@@ -13,6 +13,7 @@ Le jeu est séparé en deux :
 | un ennemi ou un boss | `contenu/ennemis.js` (+ le placer sur une carte) |
 | une arme | `contenu/armes.js` |
 | une compétence | `contenu/competences.js` |
+| un talent (arbre de niveau) | `contenu/talents.js` |
 | un objet | `contenu/objets.js` |
 | un article à l'échoppe | `contenu/boutique.js` |
 | une scène, un chapitre | `contenu/histoire.js` |
@@ -109,10 +110,11 @@ demande un peu de code dans `game.js` (`drawEnemy`, `updateEnemies`).
 
 ```js
 R.competence({ id: "cri", nom: "Cri du gardien", icone: "📯", effet: "cri",
-  desc: "Fige les ennemis proches.", recharge: 600, niveau: 5 });
+  desc: "Fige les ennemis proches.", recharge: 600 });
 ```
 
-`niveau` : proposée au choix à la montée de niveau ; `null` = seulement par l'histoire.
+On l'apprend par l'histoire (`S.apprendre("cri")`) ou par un talent (`competence: "cri"` dans
+`contenu/talents.js`).
 Effets existants : `tourbillon`, `ruee`, `souffle`, `cri`. Un effet nouveau = une fonction de plus
 dans `EFFETS` (`game.js`).
 
@@ -172,6 +174,7 @@ Il se joue **une seule fois**. Sans `zone`, il se déclenche dès que `si` devie
 | `L` | pile de bûches | ✔ |
 | `t` `b` `k` `v` `h` `u` | table, lit, étagère, tonneau, âtre, tapis (intérieurs) | ✔ (sauf `u`) |
 | `^` | sortie / entrée (avec `transitions`) | |
+| `*` | feu de camp (se reposer, talents) | ✔ |
 
 ## Bâtiments et palette
 
@@ -217,3 +220,23 @@ Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("
 - **Une seule vie** : à la mort, l'emplacement est effacé et on revient au titre.
 - Sauvegarde automatique comme avant + bouton « Sauvegarder » dans le journal.
 - Test : `#debug` → `__game.newGame({ slot, nom, diff, uneVie, couleurs })`, `__game.loadGame(n)`.
+
+## Niveaux, talents, vie (v17)
+
+- **Vie en demi-cœurs** : `degats: 0.5` = un demi-cœur. Difficile = +½ cœur par coup.
+- **Montée de niveau** = 1 point de talent + cœurs remplis ; un écran animé propose de le placer
+  tout de suite ou plus tard (journal → 🌟 Talents, ou près d'un feu de camp). Pastille dorée sur ☰
+  tant qu'il reste des points.
+- **Talents** (`contenu/talents.js`) : 3 branches (Lame, Garde, Souffle). Un talent nouveau = un bloc
+  `R.talent({ id, branche, nom, icone, desc, rangs, requis, bonus: { force: 1 } })`. Bonus déjà lus
+  par le moteur : `force coeurs parade crit vitesse recharge regen xp cadence volDeVie` ; spéciaux
+  `peauDure`, `rempart` ; `competence: "id"` apprend une compétence.
+- **XP** : ennemis (élite ×3, enchaînements, « sans une égratignure »), coffres (`xp`, 10 par défaut),
+  **lieux** découverts (1re visite d'une carte : `decouverteXp`, 12 par défaut, 3 pour un intérieur ;
+  coins nommés : `lieux: [{ id, nom, x0, y0, x1, y1, xp }]` dans la carte, en cases).
+- **Élites** : 12 % des ennemis ordinaires (halo doré, couronne, plus de pv/dégâts/butin).
+  `elite: false` dans l'ennemi pour l'interdire ; jamais pour les boss.
+- **Bestiaire** (journal) : 10 / 25 / 50 ennemis d'un même type → XP, puis +1 dégât contre eux.
+- **Feux de camp** : caractère `*` sur la carte. Se reposer = cœurs remplis, partie sauvegardée,
+  ennemis de la carte qui reviennent, et on s'y relève après une chute.
+- **Récupération hors combat** : ½ cœur toutes les 10 s (3 s vers le niveau 19), ×2 avec Second vent.

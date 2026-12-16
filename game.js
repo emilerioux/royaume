@@ -61,7 +61,7 @@
   // Tout ce qui est « histoire » vit dans contenu/*.js et passe par window.Royaume :
   // le moteur ne connaît aucune quête, aucun PNJ, aucune arme en dur.
   const R = window.Royaume;
-  const SOLID = new Set(["T", "#", "H", "R", "w", "S", "o", "C", "K", "f", "t", "b", "k", "v", "h", "c", "y", "l", "r", "n", "L"]);
+  const SOLID = new Set(["T", "#", "H", "R", "w", "S", "o", "C", "K", "f", "t", "b", "k", "v", "h", "c", "y", "l", "r", "n", "L", "*"]);
   const isSolidChar = (c) => SOLID.has(c);
   const MAPS = {};
   for (const id in R.cartes) {
@@ -94,6 +94,7 @@
     bag: [], iframe: 0, kb: { x: 0, y: 0 },
     attack: 0, atkLen: 12, attackDir: "down", swing: 0, smashed: false,
     spin: 0, dash: 0, dashDir: { x: 0, y: 1 },
+    points: 0, talents: {}, rempartUse: false,   // arbre de talents (contenu/talents.js)
   };
   let quest = {};   // id -> { state: locked|available|active|ready|done, progress }
   let world = freshWorld();
@@ -102,6 +103,46 @@
   let shopBought = {};
   let curNpcs = [];       // PNJ présents sur la carte (recalculé à chaque image)
   const fx = [];          // particules, nombres flottants, anneaux…
+  // progression : niveaux en attente d'affichage, dernier coup reçu, récupération, enchaînements
+  const lvlQueue = [];
+  let lastHurt = -1e9, regenT = 0, comboN = 0, comboT = -1e9;
+
+  // ---------------------------------------------------------------- talents (contenu/talents.js)
+  const rang = (id) => player.talents[id] || 0;
+  function bonus(k) {
+    let s = 0;
+    for (const id in player.talents) { const t = R.talents[id]; if (t && t.bonus && t.bonus[k]) s += t.bonus[k] * player.talents[id]; }
+    return s;
+  }
+  function aSpecial(sp) {
+    for (const id in player.talents) { const t = R.talents[id]; if (t && t.special === sp && player.talents[id] > 0) return true; }
+    return false;
+  }
+  function pointsBranche(b) {
+    let n = 0;
+    for (const id in player.talents) if (R.talents[id] && R.talents[id].branche === b) n += player.talents[id];
+    return n;
+  }
+  const talentDebloque = (t) => pointsBranche(t.branche) >= (t.requis || 0);
+  const peutApprendre = (id) => { const t = R.talents[id]; return !!t && player.points > 0 && rang(id) < t.rangs && talentDebloque(t); };
+  function apprendreTalent(id) {
+    if (!peutApprendre(id)) return false;
+    const t = R.talents[id];
+    player.talents[id] = rang(id) + 1;
+    player.points--;
+    if (t.bonus && t.bonus.coeurs) { player.maxHp += t.bonus.coeurs; player.hp = Math.min(player.maxHp, player.hp + t.bonus.coeurs); }
+    if (t.competence && !player.comps.includes(t.competence)) { player.comps.push(t.competence); if (!player.comp) player.comp = t.competence; }
+    updateHud(); save();
+    return true;
+  }
+
+  // ---------------------------------------------------------------- bestiaire : paliers par type d'ennemi
+  const PALIERS = [{ n: 10, xp: 20 }, { n: 25, xp: 40, degat: 1 }, { n: 50, xp: 80, degat: 1 }];
+  function bonusBestiaire(type) {
+    const k = (world.kills && world.kills[type]) || 0;
+    let d = 0; for (const p of PALIERS) if (p.degat && k >= p.n) d += p.degat;
+    return d;
+  }
   let ambient = [];       // oiseaux, papillons, lucioles
   let shake = 0, hitStop = 0;
 
@@ -126,7 +167,7 @@
   const DIFFS = {
     facile:    { nom: "Facile", coeurs: 5, coup: 0, coeurChance: 0.4, or: 1.5, desc: "5 cœurs au départ, plus de cœurs et d'or laissés par les ennemis." },
     normal:    { nom: "Normal", coeurs: 3, coup: 0, coeurChance: 0.22, or: 1, desc: "L'aventure telle qu'elle a été pensée." },
-    difficile: { nom: "Difficile", coeurs: 3, coup: 1, coeurChance: 0.1, or: 1, desc: "Les ennemis frappent plus fort et les cœurs sont rares." },
+    difficile: { nom: "Difficile", coeurs: 3, coup: 0.5, coeurChance: 0.1, or: 1, desc: "Les ennemis frappent plus fort et les cœurs sont rares." },
   };
   const KNIGHT_BASE = { armure: true, peau: "#e2b48a", cheveux: "#5a3a22", cape: "#9d303b", tabard: "#34859d", plume: "#b8402e" };
   function partieParDefaut(slot) {
@@ -164,7 +205,7 @@
 
   // ---------------------------------------------------------------- sauvegarde
   function freshWorld() {
-    return { flags: {}, vus: {}, coffres: {}, ramasse: {}, heure: "jour", chapitre: 1, kills: {} };
+    return { flags: {}, vus: {}, coffres: {}, ramasse: {}, heure: "jour", chapitre: 1, kills: {}, lieux: {}, feu: null };
   }
   function freshQuests() {
     const q = {};
@@ -184,7 +225,7 @@
           hp: player.hp, maxHp: player.maxHp, gold: player.gold,
           level: player.level, xp: player.xp, force: player.force,
           arme: player.arme, armes: player.armes, comps: player.comps, comp: player.comp,
-          bag: player.bag,
+          bag: player.bag, points: player.points, talents: player.talents, rempartUse: player.rempartUse,
         },
         quest, world, shopBought,
       }));
@@ -197,7 +238,9 @@
       dir: "down", hp: 3, maxHp: 3, gold: 0, level: 1, xp: 0, force: 0,
       arme: "bois", armes: { bois: 0 }, comps: [], comp: null, cd: 0, bag: [],
       iframe: 0, attack: 0, spin: 0, dash: 0, kb: { x: 0, y: 0 }, moving: false,
+      points: 0, talents: {}, rempartUse: false,
     });
+    lvlQueue.length = 0; lastHurt = -1e9; regenT = 0; comboN = 0;
   }
   function loadGame(n) {
     n = n || dernierSlot();
@@ -213,6 +256,7 @@
       level: p.level || 1, xp: p.xp || 0, force: p.force || 0,
       arme: R.armes[p.arme] ? p.arme : "bois", armes: p.armes || { bois: 0 },
       comps: p.comps || [], comp: p.comp || null, bag: p.bag || [],
+      points: p.points || 0, talents: p.talents || {}, rempartUse: !!p.rempartUse,
     });
     quest = Object.assign(freshQuests(), d.quest || {});
     world = Object.assign(freshWorld(), d.world || {});
@@ -234,6 +278,7 @@
     player.maxHp = player.hp = diff().coeurs;
     quest = freshQuests();
     world = freshWorld();
+    world.lieux["carte:village"] = true;
     shopBought = {};
     state = "play";
     enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
@@ -271,15 +316,57 @@
       if (!def) continue;
       if (def.unique && world.flags[def.unique]) continue;
       if (e.si && !e.si(S)) continue;
-      enemies.push(makeEnemy(e.type, e.x * TILE + TILE / 2, e.y * TILE + TILE / 2));
+      const en = makeEnemy(e.type, e.x * TILE + TILE / 2, e.y * TILE + TILE / 2);
+      if (!def.boss && !def.unique && def.elite !== false && Math.random() < CHANCE_ELITE) rendreElite(en);
+      enemies.push(en);
     }
     pickups = [];
     curNpcs = npcsHere();
     spawnAmbient();
     updateCamera(true);
+    if (state !== "title") decouvrir("carte:" + id, map.name, map.decouverteXp != null ? map.decouverteXp : map.interior ? 3 : 12);
     save();
   }
+  // lieux découverts : une fois par partie, un peu d'XP (cartes entières + coins nommés : map.lieux)
+  function decouvrir(id, nom, xp) {
+    if (!world.lieux || world.lieux[id]) return;
+    world.lieux[id] = true;
+    if (!xp) return;
+    toast("📍 " + nom + " · +" + xp + " XP");
+    gainXp(xp);
+  }
+  let lieuxT = 0;
+  function verifierLieux(dt) {
+    if (!map.lieux || (lieuxT += dt) < 10) return;
+    lieuxT = 0;
+    const tx = player.x / TILE, ty = player.y / TILE;
+    for (const l of map.lieux) if (tx >= l.x0 && tx < l.x1 + 1 && ty >= l.y0 && ty < l.y1 + 1) decouvrir("lieu:" + l.id, l.nom, l.xp);
+  }
+  // récupération hors combat : ½ cœur de temps en temps, plus vite avec le niveau et le talent Second vent
+  function regenHorsCombat(dt) {
+    if (player.hp <= 0 || player.hp >= player.maxHp) { regenT = 0; return; }
+    let danger = time - lastHurt < 480;
+    if (!danger) for (const e of enemies) if (!e.dead && Math.hypot(e.x - player.x, e.y - player.y) < Math.max(80, e.aggro)) { danger = true; break; }
+    if (danger) { regenT = 0; return; }
+    regenT += dt;
+    const periode = Math.max(180, 600 - (player.level - 1) * 24) / (1 + bonus("regen"));
+    if (regenT >= periode) {
+      regenT = 0;
+      player.hp = Math.min(player.maxHp, player.hp + 0.5);
+      floatText(player.x, player.y - 24, "+½ ❤", "#ff9fb0");
+      updateHud();
+    }
+  }
 
+  // une version « élite » : plus coriace, frappe un peu plus fort, rapporte bien plus
+  const CHANCE_ELITE = 0.12;
+  function rendreElite(e) {
+    e.elite = true;
+    e.hp = e.maxHp = Math.ceil(e.maxHp * 2.5);
+    e.dmg += 0.5;
+    e.gold = [e.gold[0] * 2, e.gold[1] * 2 + 1];
+    e.aggro *= 1.15;
+  }
   function makeEnemy(type, x, y) {
     const d = R.ennemis[type];
     return {
@@ -488,11 +575,12 @@
   const curWeapon = () => R.armes[player.arme] || R.armes.bois;
   function weaponDmg() {
     const w = curWeapon(), lv = player.armes[player.arme] || 0;
-    let d = w.degats + player.force;
+    let d = w.degats + player.force + bonus("force");
     for (let i = 0; i < lv; i++) d += (w.ameliorations && w.ameliorations[i] && w.ameliorations[i].degats) || 0;
     return d;
   }
   function gainXp(n) {
+    n = Math.max(1, Math.round(n * (1 + bonus("xp"))));
     player.xp += n;
     floatText(player.x, player.y - 22, "+" + n + " XP", "#d8eca8");
     while (player.xp >= xpPour(player.level)) {
@@ -505,18 +593,8 @@
   function levelUp() {
     burst(player.x, player.y, "level");
     player.hp = player.maxHp;
-    const opts = [
-      { t: "❤️  +1 cœur maximum", faire: () => addMaxHp(1) },
-      { t: "⚔️  +1 force (tous tes coups font plus mal)", faire: () => { player.force++; toast("Force : " + player.force); updateHud(); } },
-    ];
-    const next = Object.values(R.competences)
-      .filter((c) => c.niveau && c.niveau <= player.level && !player.comps.includes(c.id))
-      .sort((a, b) => a.niveau - b.niveau)[0];
-    if (next) opts.push({ t: next.icone + "  Apprendre « " + next.nom + " »", faire: () => learnSkill(next.id) });
-    runScript([
-      { n: "", t: "Niveau " + player.level + " ! Tes cœurs se remplissent, tes bras se raffermissent." },
-      { n: "", q: "Niveau " + player.level + " — choisis ce que tu améliores :", choix: opts },
-    ]);
+    player.points++;
+    lvlQueue.push(player.level);
   }
 
   // ---------------------------------------------------------------- quêtes (contenu/quetes.js)
@@ -640,6 +718,8 @@
     }
     if (npc) { talkTo(npc); return; }
 
+    const feu = feuProche();
+    if (feu) { feuDeCamp(feu.x, feu.y); return; }
     const ft = facingTile();
     const key = ft.x + "," + ft.y;
     if (map.signs[key]) { runScript(map.signs[key], map.interior ? "" : "Panneau"); return; }
@@ -659,8 +739,78 @@
         burst((ft.x + 0.5) * TILE, (ft.y + 0.5) * TILE, "ramasse");
         for (const o of ch.objets || []) giveItem(o);
         if (ch.or) gainGold(ch.or);
+        gainXp(ch.xp != null ? ch.xp : 10);
         save();
       });
+    }
+  }
+
+  // ---------------------------------------------------------------- feux de camp (caractère « * » sur la carte)
+  function feuProche() {
+    const tx = Math.floor(player.x / TILE), ty = Math.floor(player.y / TILE);
+    for (let y = ty - 1; y <= ty + 1; y++) for (let x = tx - 1; x <= tx + 1; x++) {
+      if (map.g[y] && map.g[y][x] === "*" && Math.hypot((x + 0.5) * TILE - player.x, (y + 0.5) * TILE - player.y) < 24) return { x, y };
+    }
+    return null;
+  }
+  function feuDeCamp(fx0, fy0) {
+    let choix = null;
+    const pts = player.points;
+    runScript([
+      { n: "", t: "Les braises crépitent. Tu t'assois un moment près du feu." },
+      { n: "", q: "Que fais-tu ?", choix: [
+        { t: "🔥 Se reposer (cœurs remplis, partie sauvegardée)", faire: () => { choix = "repos"; } },
+        { t: "🌟 Talents" + (pts ? " — " + pts + " point" + (pts > 1 ? "s" : "") + " à placer" : ""), faire: () => { choix = "talents"; } },
+        { t: "Repartir", faire: () => { choix = null; } },
+      ] },
+    ], "", () => {
+      if (choix === "talents") ouvrirTalents();
+      if (choix === "repos") fadeTo(() => {
+        player.hp = player.maxHp; player.rempartUse = false;
+        world.feu = { carte: mapId, x: fx0, y: fy0 + 1 };
+        enterMap(mapId, fx0, fy0 + 1);             // les ennemis de la carte reviennent
+        player.dir = "up";
+        updateHud(); save();
+        burst(player.x, player.y, "heal");
+        toast("🔥 Reposé · partie sauvegardée");
+      });
+    });
+  }
+  function drawFeu(tx, ty) {
+    const x = px((tx + 0.5) * TILE), y = py((ty + 0.5) * TILE) + 2;
+    for (let i = 0; i < 8; i++) {                 // cercle de pierres
+      const a = i / 8 * Math.PI * 2, sx = x + Math.cos(a) * 6.3, sy = y + Math.sin(a) * 3.5;
+      ctx.fillStyle = i % 2 ? "#8a8379" : "#67615a";
+      ctx.beginPath(); ctx.ellipse(sx, sy, 2.1, 1.6, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(255,240,220,.22)"; ctx.fillRect(sx - 1, sy - 1.3, 1.2, 0.6);
+    }
+    ctx.fillStyle = "#3a2418"; ctx.beginPath(); ctx.ellipse(x, y, 4.6, 2.4, 0, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(x, y);                // bûches croisées
+    for (const r of [-0.5, 0.5]) {
+      ctx.save(); ctx.rotate(r);
+      ctx.fillStyle = "#5a3e28"; ctx.fillRect(-5, -1.1, 10, 2.2);
+      ctx.fillStyle = "#7a5636"; ctx.fillRect(-5, -1.1, 10, 0.7);
+      ctx.fillStyle = "#c9a06a"; ctx.beginPath(); ctx.ellipse(-5, 0, 0.7, 1.1, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    const t = time * 0.18;
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    const g = ctx.createRadialGradient(x, y - 3, 0, x, y - 3, 15);
+    g.addColorStop(0, "rgba(255,170,80,.32)"); g.addColorStop(1, "rgba(255,120,40,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y - 3, 15, 0, 7); ctx.fill();
+    ctx.restore();
+    const flamme = (w, h, col, ph) => {
+      const fl = Math.sin(t * 1.7 + ph) * 0.7, hh = h * (0.85 + 0.15 * Math.sin(t * 2.3 + ph * 2));
+      ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(x - w, y - 0.5);
+      ctx.quadraticCurveTo(x - w * 0.9, y - hh * 0.55, x + fl, y - hh);
+      ctx.quadraticCurveTo(x + w * 0.9, y - hh * 0.55, x + w, y - 0.5); ctx.closePath(); ctx.fill();
+    };
+    flamme(3.6, 10, "#e4943a", 0); flamme(2.5, 7.5, "#f5c060", 1.3); flamme(1.3, 4.5, "#fff0c0", 2.1);
+    for (let i = 0; i < 3; i++) {                  // étincelles
+      const k = (time * 0.012 + i * 0.33) % 1;
+      ctx.fillStyle = "rgba(255,200,120," + (1 - k).toFixed(2) + ")";
+      ctx.fillRect(x + Math.sin(i * 2.1 + time * 0.05) * 3, y - 7 - k * 16, 0.8, 0.8);
     }
   }
 
@@ -797,7 +947,8 @@
   const bossEl = document.getElementById("bossbar");
   function updateHud() {
     let h = "";
-    for (let i = 0; i < player.maxHp; i++) h += heartSVG(i < player.hp ? "full" : "empty");
+    for (let i = 0; i < player.maxHp; i++) h += heartSVG(player.hp >= i + 1 ? "full" : player.hp >= i + 0.5 ? "half" : "empty");
+    document.getElementById("menu-btn").classList.toggle("pts", player.points > 0);
     heartsEl.innerHTML = h;
     goldNEl.textContent = player.gold;
     lvlNEl.textContent = "Nv " + player.level;
@@ -901,6 +1052,10 @@
     state = "menu";
     renderMenu();
     renderMenuPartie();
+    renderBestiaire();
+    const tb = document.getElementById("btn-talents");
+    tb.querySelector("b").textContent = player.points ? player.points + " à placer" : "";
+    tb.classList.toggle("pts", player.points > 0);
     menuEl.hidden = false;
   }
   document.getElementById("btn-resume").addEventListener("click", () => { menuEl.hidden = true; state = "play"; });
@@ -918,6 +1073,20 @@
     clearTimeout(saveBtnT);
     saveBtnT = setTimeout(() => { saveBtn.textContent = "Sauvegarder"; saveBtn.classList.remove("done"); }, 1600);
   });
+  document.getElementById("btn-talents").addEventListener("click", () => { menuEl.hidden = true; ouvrirTalents(); });
+  function renderBestiaire() {
+    const el = document.getElementById("menu-best");
+    const types = Object.keys(world.kills || {}).filter((t) => R.ennemis[t] && !R.ennemis[t].boss);
+    if (!types.length) { el.innerHTML = '<div class="empty">Aucun ennemi vaincu pour l\'instant.</div>'; return; }
+    el.innerHTML = types.map((t) => {
+      const k = world.kills[t], d = R.ennemis[t], next = PALIERS.find((p) => k < p.n);
+      const b = bonusBestiaire(t);
+      return '<div class="best"><b>' + esc(d.nom || t) + "</b><span>" + k + " vaincu" + (k > 1 ? "s" : "") +
+        (b ? " · +" + b + " dégât" + (b > 1 ? "s" : "") + " contre eux" : "") + "</span>" +
+        (next ? '<span class="bn">Prochain palier : ' + next.n + " (+" + next.xp + " XP" + (next.degat ? ", +1 dégât" : "") + ")</span>" : '<span class="bn">Maîtrisé ✓</span>') +
+        '<span class="bar"><i style="transform:scaleX(' + (next ? Math.min(1, k / next.n) : 1).toFixed(3) + ')"></i></span></div>';
+    }).join("");
+  }
   function renderMenuPartie() {
     const el = document.getElementById("menu-partie");
     if (!partie) { el.textContent = ""; return; }
@@ -953,6 +1122,85 @@
     applyLefty();
   });
   applyLefty();
+
+  // ---------------------------------------------------------------- montée de niveau
+  const lvlEl = document.getElementById("lvlup");
+  function afficherNiveau() {
+    const n = lvlQueue.length, lv = lvlQueue[n - 1];
+    lvlQueue.length = 0;
+    state = "lvlup";
+    lvlEl.querySelector(".ln").textContent = lv;
+    lvlEl.querySelector(".lp").textContent = "+" + n + " point" + (n > 1 ? "s" : "") + " de talent · cœurs remplis";
+    lvlEl.hidden = false;
+    lvlEl.classList.remove("on"); void lvlEl.offsetWidth; lvlEl.classList.add("on");
+  }
+  document.getElementById("lvl-go").addEventListener("click", () => { lvlEl.hidden = true; ouvrirTalents(); });
+  document.getElementById("lvl-later").addEventListener("click", () => { lvlEl.hidden = true; state = "play"; updateHud(); });
+
+  // ---------------------------------------------------------------- arbre de talents
+  const talentsEl = document.getElementById("talents");
+  let brancheActive = null;
+  const pct = (v) => Math.round(v * 100) + " %";
+  const fmtCoeurs = (v) => String(v).replace(".", ",");
+  function ouvrirTalents() {
+    state = "talents";
+    brancheActive = null;
+    renderTalents();
+    talentsEl._onClose = () => { state = "play"; updateHud(); };
+    ouvrirPanneau(talentsEl);
+  }
+  function renderTalents(gagne) {
+    const ids = Object.keys(R.branches);
+    if (!brancheActive) brancheActive = ids.find((b) => R.ordreTalents.some((id) => R.talents[id].branche === b && peutApprendre(id))) || ids[0];
+    const pts = player.points;
+    document.getElementById("tal-pts").innerHTML = pts
+      ? "<b>" + pts + "</b> point" + (pts > 1 ? "s" : "") + " à placer"
+      : "Aucun point à placer — monte de niveau pour en gagner";
+    const fiche = ["Nv " + player.level, "❤️ " + fmtCoeurs(player.maxHp) + " cœurs", "⚔️ " + weaponDmg() + " dégâts"];
+    if (bonus("parade")) fiche.push("🛡️ Parade " + pct(Math.min(0.5, bonus("parade"))));
+    if (bonus("crit")) fiche.push("🎯 Coup juste " + pct(bonus("crit")));
+    if (bonus("vitesse")) fiche.push("👢 Vitesse +" + pct(bonus("vitesse")));
+    if (bonus("xp")) fiche.push("📜 XP +" + pct(bonus("xp")));
+    document.getElementById("tal-fiche").innerHTML = fiche.map((f) => "<span>" + f + "</span>").join("");
+    const tabs = document.getElementById("tal-tabs");
+    tabs.innerHTML = "";
+    for (const b of ids) {
+      const B = R.branches[b], n = pointsBranche(b);
+      const dispo = R.ordreTalents.some((id) => R.talents[id].branche === b && peutApprendre(id));
+      const bt = document.createElement("button");
+      bt.type = "button"; bt.setAttribute("role", "tab"); bt.setAttribute("aria-checked", b === brancheActive ? "true" : "false");
+      bt.innerHTML = B.icone + " " + esc(B.nom) + (n ? " <i>" + n + "</i>" : "") + (dispo ? '<em class="dot"></em>' : "");
+      bt.addEventListener("click", () => { brancheActive = b; renderTalents(); });
+      tabs.appendChild(bt);
+    }
+    const B = R.branches[brancheActive];
+    document.getElementById("tal-desc").textContent = B.desc || "";
+    const list = document.getElementById("tal-list");
+    list.innerHTML = "";
+    for (const id of R.ordreTalents) {
+      const t = R.talents[id];
+      if (t.branche !== brancheActive) continue;
+      const r = rang(id), plein = r >= t.rangs, ok = peutApprendre(id), ouvert = talentDebloque(t);
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.id = id;
+      b.className = "tal" + (plein ? " plein" : ok ? " dispo" : !ouvert ? " verrou" : "") + (gagne === id ? " gagne" : "");
+      let pips = "";
+      for (let i = 0; i < t.rangs; i++) pips += '<i class="' + (i < r ? "on" : "") + '"></i>';
+      b.innerHTML = '<span class="ti">' + (ouvert ? t.icone : "🔒") + "</span>" +
+        '<span class="tt"><b>' + esc(t.nom) + '</b><span class="pips">' + pips + "</span>" +
+        '<span class="td">' + esc(t.desc) + "</span>" +
+        (!ouvert ? '<span class="tr">Il faut ' + t.requis + " point" + (t.requis > 1 ? "s" : "") + " en " + esc(B.nom) + " (" + pointsBranche(brancheActive) + "/" + t.requis + ")</span>" : "") +
+        "</span>" + '<span class="tb">' + (plein ? "✓" : ok ? "+" : "") + "</span>";
+      b.disabled = !ok;
+      b.addEventListener("click", () => {
+        if (!apprendreTalent(id)) return;
+        burst(player.x, player.y, "level");
+        if (t.competence) toast("Compétence : " + ((R.competences[t.competence] || {}).nom || t.competence) + " (bouton ✦)");
+        renderTalents(id);
+      });
+      list.appendChild(b);
+    }
+  }
 
   // ---------------------------------------------------------------- écran-titre / game over
   const titleEl = document.getElementById("title");
@@ -1021,6 +1269,7 @@
   function fermerPanneau() {
     const el = panneaux.pop();
     if (!el) return;
+    if (el._onClose) { const f = el._onClose; el._onClose = null; f(); }
     const sous = panneaux[panneaux.length - 1];
     if (sous) sous.classList.remove("sous");
     el.classList.remove("open");
@@ -1029,6 +1278,7 @@
   function fermerPanneaux(net) {
     while (panneaux.length) {
       const el = panneaux.pop();
+      el._onClose = null;
       el.classList.remove("open", "sous");
       if (net) el.hidden = true; else setTimeout(() => { if (!el.classList.contains("open")) el.hidden = true; }, 340);
     }
@@ -1215,7 +1465,9 @@
     if (partie && partie.morte) { showTitle(); return; }   // une seule vie : retour au titre
     player.hp = player.maxHp;
     player.iframe = 60;
-    enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
+    const f = world.feu;
+    if (f && MAPS[f.carte]) enterMap(f.carte, f.x, f.y);
+    else enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
     startPlay();
   }));
   function gameOver() {
@@ -1227,7 +1479,7 @@
     document.getElementById("over-sub").textContent = morte
       ? "Partie à une seule vie : « " + partie.nom + " » est effacée. Tu avais atteint le niveau " + player.level + "."
       : "Tu gardes ton or (" + player.gold + ") et tes quêtes. Repose-toi et repars.";
-    document.getElementById("btn-revive").textContent = morte ? "Retour au titre" : "Se relever au village";
+    document.getElementById("btn-revive").textContent = morte ? "Retour au titre" : (world.feu ? "Se relever au feu de camp" : "Se relever au village");
     overEl.hidden = false;
   }
 
@@ -1333,6 +1585,9 @@
     if (state === "dialogue" && (k === " " || k === "enter" || k === "e" || k === "j")) { e.preventDefault(); advanceDialogue(); return; }
     if (state === "title" && (k === "enter" || k === " ")) { e.preventDefault(); document.getElementById(hasSave() ? "btn-continue" : "btn-new").click(); return; }
     if (state === "over" && (k === "enter" || k === " ")) { document.getElementById("btn-revive").click(); return; }
+    if (state === "lvlup" && (k === "enter" || k === " ")) { e.preventDefault(); document.getElementById("lvl-go").click(); return; }
+    if (state === "lvlup" && k === "escape") { document.getElementById("lvl-later").click(); return; }
+    if (state === "talents" && (k === "escape" || k === "m")) { fermerPanneau(); return; }
     if (state === "play") {
       if (k === "j" || k === " ") { e.preventDefault(); input.attack = true; }
       if (k === "e" || k === "f") input.interact = true;
@@ -1375,6 +1630,9 @@
     // événements scénarisés (contenu/histoire.js)
     if (checkEvents()) return;
 
+    if (lvlQueue.length && !trans) { afficherNiveau(); return; }
+    verifierLieux(dt);
+    regenHorsCombat(dt);
     if (input.interact) { input.interact = false; tryInteract(); return; }
     if (player.cd > 0) player.cd = Math.max(0, player.cd - dt);
     if (input.skill) { input.skill = false; useSkill(); }
@@ -1390,8 +1648,8 @@
       } else {
         player.attackDir = player.dir;
       }
-      player.atkLen = W.cadence;
-      player.attack = W.cadence;
+      player.atkLen = Math.max(4, Math.round(W.cadence * (1 + bonus("cadence"))));
+      player.attack = player.atkLen;
       player.swing++;
       player.smashed = false;
     }
@@ -1411,7 +1669,7 @@
     }
 
     // déplacement joueur
-    const sp = 1.15;
+    const sp = 1.15 * (1 + bonus("vitesse"));
     let mvx = input.mx, mvy = input.my;
     const busy = (player.attack > 0 && 1 - player.attack / player.atkLen < 0.2) || player.dash > 0;
     player.moving = (mvx * mvx + mvy * mvy) > 0.02 && !busy;
@@ -1508,7 +1766,7 @@
     if (!c || player.cd > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0) return;
     const fn = EFFETS[c.effet];
     if (!fn || fn(c) === false) return;
-    player.cd = c.recharge; player.cdMax = c.recharge;
+    player.cd = player.cdMax = Math.round(c.recharge * Math.max(0.3, 1 + bonus("recharge")));
   }
 
   // ---------------------------------------------------------------- ennemis
@@ -1538,6 +1796,10 @@
     const W = curWeapon();
     let dmg = weaponDmg();
     if (b.round) { const c = R.competences[player.comp]; dmg = Math.max(1, dmg + ((c && c.degats) || 0) - 1); }
+    dmg += bonusBestiaire(e.type);
+    const crit = Math.random() < bonus("crit");
+    if (crit) dmg *= 2;
+    if (!e.firstHit) e.firstHit = time;      // début du combat contre cet ennemi (pour « sans une égratignure »)
     e.hp -= dmg;
     e.flash = 10;
     let nx, ny;
@@ -1545,7 +1807,7 @@
     else { const d = DIRV[player.attackDir]; nx = d.x; ny = d.y; }
     const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" ? 0 : 1);
     e.kb.x = nx * k; e.kb.y = ny * k;
-    floatText(e.x, e.y - e.r - 6, String(dmg), e.def.boss ? "#ffd27a" : "#fff4d6");
+    floatText(e.x, e.y - e.r - 6, crit ? dmg + "!" : String(dmg), crit ? "#ffb347" : e.def.boss ? "#ffd27a" : "#fff4d6");
     sparks(e.x - nx * e.r * 0.6, e.y - ny * e.r * 0.6, Math.atan2(ny, nx));
     hitStop = W.forme === "marteau" ? 5 : W.forme === "hache" ? 3.5 : 2.2;
     shake = Math.max(shake, W.forme === "marteau" ? 4 : W.forme === "hache" ? 2.6 : 1.4);
@@ -1631,14 +1893,30 @@
       // contact avec le joueur
       if (e.flash <= 0 && e.stun <= 0 && player.iframe <= 0 && player.dash <= 0 && dist < e.r + 5) {
         const before = player.hp;
-        player.hp -= e.dmg + (e.ch.st === "dash" ? 1 : 0) + diff().coup;
+        let coup = e.dmg + (e.ch.st === "dash" ? 0.5 : 0) + diff().coup;
+        if (Math.random() < Math.min(0.5, bonus("parade"))) {     // parade : le coup ne passe pas
+          player.iframe = 30;
+          player.kb.x = (-dx / dist) * 1.4; player.kb.y = (-dy / dist) * 1.4;
+          floatText(player.x, player.y - 22, "Paré !", "#cfe4ff");
+          sparks((player.x + e.x) / 2, (player.y + e.y) / 2, Math.atan2(dy, dx));
+          if (e.ch.st === "dash") { e.ch.st = "idle"; e.ch.t = 70; }
+          continue;
+        }
+        if (coup >= 1.5 && aSpecial("peauDure")) coup -= 0.5;
+        player.hp -= coup;
+        lastHurt = time; regenT = 0;
         player.iframe = 50;
         hurtFx = 20;
         shake = Math.max(shake, 3);
         player.kb.x = (-dx / dist) * (e.ch.st === "dash" ? 4 : 1.8); player.kb.y = (-dy / dist) * (e.ch.st === "dash" ? 4 : 1.8);
         if (e.ch.st === "dash") { e.ch.st = "idle"; e.ch.t = 70; }
         updateHud();
-        for (let c = Math.max(0, player.hp); c < before; c++) {
+        if (player.hp <= 0 && aSpecial("rempart") && !player.rempartUse) {   // dernier rempart
+          player.hp = 0.5; player.rempartUse = true; player.iframe = 90;
+          floatText(player.x, player.y - 26, "Dernier rempart !", "#ffd27a");
+          burst(player.x, player.y, "level"); updateHud();
+        }
+        for (let c = Math.floor(Math.max(0, player.hp)); c < Math.ceil(before); c++) {
           const hh = heartsEl.children[c];
           if (hh) { hh.classList.remove("hit"); void hh.offsetWidth; hh.classList.add("hit"); }
         }
@@ -1661,12 +1939,38 @@
       const a = Math.random() * Math.PI * 2, v = 0.6 + Math.random() * 1.2;
       pickups.push({ kind: "coin", x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, z: 0, vz: 1.6 + Math.random(), t: 0, v: 1 });
     }
-    if (Math.random() < diff().coeurChance && player.hp < player.maxHp) pickups.push({ kind: "heart", x: e.x, y: e.y, t: 0 });
+    if (Math.random() < diff().coeurChance * (e.elite ? 2 : 1) && player.hp < player.maxHp) pickups.push({ kind: "heart", x: e.x, y: e.y, t: 0 });
     if (e.def.boss) { shake = 9; hitStop = 12; }
     onEnemyKilled(e.type);
     if (e.def.surMort) e.def.surMort(S);
     save();
-    if (e.def.xp) gainXp(e.def.xp);
+    xpCombat(e);
+  }
+  function xpCombat(e) {
+    if (Math.random() < bonus("volDeVie") && player.hp < player.maxHp) {
+      player.hp = Math.min(player.maxHp, player.hp + 0.5); floatText(player.x, player.y - 30, "+½ ❤", "#ff9fb0"); updateHud();
+    }
+    // enchaînement : les ennemis abattus à moins de 3 s d'écart
+    comboN = time - comboT < 180 ? comboN + 1 : 1;
+    comboT = time;
+    if (!e.def.xp) return;
+    let xp = e.def.xp * (e.elite ? 3 : 1);
+    if (comboN > 1) { xp += Math.min(10, 2 * (comboN - 1)); floatText(e.x, e.y - e.r - 16, "Enchaînement ×" + comboN, "#ffe08a"); }
+    const parfait = e.firstHit && lastHurt < e.firstHit;
+    if (parfait) {
+      const b = Math.round(xp * 0.5);
+      xp += b;
+      if (b >= 3) floatText(e.x, e.y - e.r - 24, "Sans une égratignure !", "#bff0a8");
+    }
+    gainXp(xp);
+    // bestiaire
+    if (!e.def.boss) {
+      const k = world.kills[e.type] || 0, nom = e.def.nom || e.type;
+      for (const p of PALIERS) if (k === p.n) {
+        toast("Bestiaire : " + p.n + " × " + nom + (p.degat ? " — +1 dégât contre eux" : ""));
+        gainXp(p.xp);
+      }
+    }
   }
 
   function updatePickups(dt) {
@@ -2119,6 +2423,16 @@
     }
   }
 
+  function couronne(x, y) {
+    const b = Math.sin(time * 0.08) * 0.6;
+    ctx.fillStyle = "#1f0e1c";
+    ctx.beginPath(); ctx.moveTo(x - 3.6, y + 1.6 + b); ctx.lineTo(x - 3.6, y - 2 + b); ctx.lineTo(x - 1.6, y - 0.4 + b); ctx.lineTo(x, y - 3 + b);
+    ctx.lineTo(x + 1.6, y - 0.4 + b); ctx.lineTo(x + 3.6, y - 2 + b); ctx.lineTo(x + 3.6, y + 1.6 + b); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#e4b43a";
+    ctx.beginPath(); ctx.moveTo(x - 2.8, y + 1 + b); ctx.lineTo(x - 2.8, y - 1 + b); ctx.lineTo(x - 1.4, y + 0.2 + b); ctx.lineTo(x, y - 2 + b);
+    ctx.lineTo(x + 1.4, y + 0.2 + b); ctx.lineTo(x + 2.8, y - 1 + b); ctx.lineTo(x + 2.8, y + 1 + b); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#fff0c0"; ctx.fillRect(x - 2.6, y + 0.1 + b, 2, 0.5);
+  }
   function drawEnemy(e) {
     const shakeX = e.ch.st === "windup" ? Math.sin(time * 2.1) * 1.2 : 0;
     const x = px(e.x) + shakeX, y = py(e.y);
@@ -2139,12 +2453,20 @@
         ctx.beginPath(); ctx.moveTo(x - e.ch.vx * 12 + ox, y - e.ch.vy * 12 + oy); ctx.lineTo(x - e.ch.vx * 26 + ox, y - e.ch.vy * 26 + oy); ctx.stroke();
       }
     }
+    if (e.elite) {                              // élite : halo doré qui pulse
+      const k = 0.5 + 0.5 * Math.sin(time * 0.12), cy = y - e.r * 0.6;
+      ctx.save(); ctx.globalCompositeOperation = "lighter";
+      const g = ctx.createRadialGradient(x, cy, 1, x, cy, e.r * 2.4);
+      g.addColorStop(0, "rgba(255,210,110," + (0.2 + 0.12 * k).toFixed(3) + ")"); g.addColorStop(1, "rgba(255,190,80,0)");
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, cy, e.r * 2.4, 0, 7); ctx.fill(); ctx.restore();
+    }
     // dessin : js/ennemis.js (renvoie le haut de la tête, pour la barre de vie et les étoiles)
     const vx = player.x - e.x, vy = player.y - e.y, dist = Math.hypot(vx, vy) || 1;
     const top = Ennemis.dessiner(ctx, x, y, e, {
       t: time, dpr: DPR, hit,
       menace: dist < e.aggro, dist, dx: vx / dist, dy: vy / dist,   // pour viser l'attaque
     });
+    if (e.elite) couronne(x, (typeof top === "number" ? top : y - e.r * 2) - 3);
     // petite barre de vie (ennemis normaux blessés ; les boss ont la grande barre)
     if (!e.def.boss && e.hp < e.maxHp) {
       ctx.fillStyle = "rgba(0,0,0,.45)"; roundRectP(x - 7, top - 4.5, 14, 2.4, 1.2); ctx.fill();
@@ -2774,6 +3096,7 @@
           case "r": list.push({ y: baseY - 3, d: () => drawRock(x, y) }); break;
           case "n": list.push({ y: baseY - 3, d: () => drawStump(x, y) }); break;
           case "L": list.push({ y: baseY - 2, d: () => drawLogs(x, y) }); break;
+          case "*": list.push({ y: baseY - 2, d: () => drawFeu(x, y) }); lights.push({ x: (x + 0.5) * TILE - cam.x, y: (y + 0.4) * TILE - cam.y, r: 84, a: 1, warm: "255,160,80" }); break;
         }
       }
     if (map.buildings) for (const b of map.buildings) {

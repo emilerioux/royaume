@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>La Quête du Chevalier</title>
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <meta name="theme-color" content="#1b1410">
@@ -128,6 +128,7 @@
       <h2>Journal</h2>
       <p id="menu-partie"></p>
       <div id="menu-stats"></div>
+      <button id="btn-talents" class="ghost" type="button">🌟 Talents <b></b></button>
       <div class="scroll">
         <h3>Quêtes</h3>
         <div id="menu-quests"></div>
@@ -135,6 +136,8 @@
         <div id="menu-gear"></div>
         <h3>Sac</h3>
         <div id="menu-bag"></div>
+        <h3>Bestiaire</h3>
+        <div id="menu-best"></div>
         <h3>Réglages</h3>
         <button id="btn-lefty" class="toggle" type="button" aria-pressed="false">Mode gaucher&nbsp;: <b>Non</b></button>
         <button id="btn-pal" class="toggle" type="button">Couleurs&nbsp;: <b>—</b></button>
@@ -155,6 +158,37 @@
       <button id="btn-shop-close" class="big">Quitter l'échoppe</button>
     </div>
 
+    <!-- Montée de niveau -->
+    <div id="lvlup" hidden role="dialog" aria-label="Niveau supérieur">
+      <div class="lv-rays" aria-hidden="true"></div>
+      <div class="lv-card">
+        <div class="lk">Niveau supérieur</div>
+        <div class="lv-ring"><span class="ln">2</span></div>
+        <div class="rule" aria-hidden="true"></div>
+        <p class="lp"></p>
+        <div class="lv-btns">
+          <button id="lvl-go" class="big" type="button">Placer mon talent</button>
+          <button id="lvl-later" class="small" type="button">Plus tard</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Arbre de talents -->
+    <div id="talents" class="panel" hidden>
+      <header class="pbar">
+        <button class="pback" type="button" data-back aria-label="Retour">‹</button>
+        <h2>Talents</h2>
+        <span></span>
+      </header>
+      <div class="pbody">
+        <p id="tal-pts"></p>
+        <div id="tal-fiche"></div>
+        <div id="tal-tabs" class="seg" role="tablist" aria-label="Branches"></div>
+        <p id="tal-desc" class="fd"></p>
+        <div id="tal-list"></div>
+      </div>
+    </div>
+
     <!-- Game over -->
     <div id="over" class="screen" hidden>
       <h2 id="over-t">Tu es tombé…</h2>
@@ -166,22 +200,23 @@
   </div>
 
   <!-- socle + contenu (l'histoire) + moteur -->
-  <script src="js/palette.js?v=16"></script>
-  <script src="js/batiments.js?v=16"></script>
-  <script src="js/persos.js?v=16"></script>
-  <script src="js/ennemis.js?v=16"></script>
-  <script src="js/sol.js?v=16"></script>
-  <script src="js/decor.js?v=16"></script>
-  <script src="js/base.js?v=16"></script>
-  <script src="contenu/cartes.js?v=16"></script>
-  <script src="contenu/objets.js?v=16"></script>
-  <script src="contenu/armes.js?v=16"></script>
-  <script src="contenu/competences.js?v=16"></script>
-  <script src="contenu/ennemis.js?v=16"></script>
-  <script src="contenu/boutique.js?v=16"></script>
-  <script src="contenu/personnages.js?v=16"></script>
-  <script src="contenu/quetes.js?v=16"></script>
-  <script src="contenu/histoire.js?v=16"></script>
-  <script src="game.js?v=16"></script>
+  <script src="js/palette.js?v=17"></script>
+  <script src="js/batiments.js?v=17"></script>
+  <script src="js/persos.js?v=17"></script>
+  <script src="js/ennemis.js?v=17"></script>
+  <script src="js/sol.js?v=17"></script>
+  <script src="js/decor.js?v=17"></script>
+  <script src="js/base.js?v=17"></script>
+  <script src="contenu/cartes.js?v=17"></script>
+  <script src="contenu/objets.js?v=17"></script>
+  <script src="contenu/armes.js?v=17"></script>
+  <script src="contenu/competences.js?v=17"></script>
+  <script src="contenu/ennemis.js?v=17"></script>
+  <script src="contenu/boutique.js?v=17"></script>
+  <script src="contenu/personnages.js?v=17"></script>
+  <script src="contenu/quetes.js?v=17"></script>
+  <script src="contenu/histoire.js?v=17"></script>
+  <script src="contenu/talents.js?v=17"></script>
+  <script src="game.js?v=17"></script>
 </body>
 </html>

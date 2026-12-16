@@ -116,6 +116,10 @@
       put(g, 20, 40, "S");                                       // panneau de la scierie
       put(g, 17, 37, "L"); put(g, 22, 37, "L"); put(g, 22, 38, "L");
 
+      // -------- feux de camp « * » : se reposer = cœurs remplis + sauvegarde + point de réapparition
+      put(g, 14, 24, "*");                                       // à l'orée de la forêt
+      put(g, 14, 37, "*");                                       // avant la grotte et la scierie
+
       const nuitScierie = (S) => S.flag("scierieNuit") && S.quete("scierie") === "active";
       const piaPerdue = (S) => S.quete("piaPerdue") === "active" && !S.flag("piaRetrouvee");
 
@@ -143,7 +147,7 @@
         enemies: [
           { type: "slime", x: 7, y: 25 }, { type: "slime", x: 16, y: 27 },
           { type: "slime", x: 9, y: 33 }, { type: "slime", x: 19, y: 31 },
-          { type: "slime", x: 6, y: 38 }, { type: "slime", x: 15, y: 39 },
+          { type: "slime", x: 6, y: 38 }, { type: "slime", x: 17, y: 42 },
           { type: "slime", x: 21, y: 28 },
           { type: "wolf", x: 5, y: 40 }, { type: "wolf", x: 23, y: 40 },
           // Pia s'est perdue : deux loups rôdent autour d'elle
@@ -154,6 +158,15 @@
           { type: "grandGris", x: 20, y: 41, si: nuitScierie },
         ],
         wells: ["13,8", "14,8", "13,9", "14,9"],
+        // coins nommés : la 1re visite donne un peu d'XP (rectangles en cases, bornes comprises)
+        lieux: [
+          { id: "potager", nom: "Le potager de Firmin", x0: 14, y0: 16, x1: 21, y1: 20, xp: 4 },
+          { id: "foin", nom: "Le coin du foin", x0: 1, y0: 16, x1: 4, y1: 19, xp: 4 },
+          { id: "foret", nom: "La forêt de Bonrepos", x0: 1, y0: 22, x1: 24, y1: 27, xp: 8 },
+          { id: "gue", nom: "Le gué", x0: 10, y0: 28, x1: 13, y1: 30, xp: 5 },
+          { id: "chantier", nom: "Le chantier de Gaspard", x0: 19, y0: 30, x1: 24, y1: 33, xp: 6 },
+          { id: "entreeGrotte", nom: "L'entrée de la grotte", x0: 9, y0: 40, x1: 14, y1: 42, xp: 6 },
+        ],
         // objets posés au sol (ramassés en marchant dessus)
         sol: [
           { id: "caisseOdon", objet: "caisse", x: 2, y: 39, si: (S) => S.quete("caisse") === "active" },
@@ -239,7 +252,7 @@
       for (const [x, y] of [[2, 10], [14, 9], [3, 2], [10, 11]]) put(g, x, y, "r");
       for (const [x, y] of [[2, 6], [14, 6], [6, 11], [12, 11], [9, 2]]) put(g, x, y, "m");
       return {
-        id: "grotte", g, name: "Grotte de la brute", zone: "grotte",
+        id: "grotte", g, name: "Grotte de la brute", zone: "grotte", decouverteXp: 15,
         spawn: { x: 8, y: 11 },
         transitions: [{ x: 8, y: 13, to: "village", tx: 11, ty: 39 }],
         signs: {},

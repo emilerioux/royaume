@@ -18,6 +18,9 @@ window.Royaume = (() => {
     chapitres: {},     // n -> { titre, sous }
     boutique: [],      // articles de l'échoppe
     prologue: [],      // script joué au début d'une nouvelle partie
+    branches: {},      // id -> { nom, icone, desc } (arbre de talents)
+    talents: {},       // id -> { branche, nom, rangs, requis, bonus, special, competence }
+    ordreTalents: [],
   };
 
   const need = (d, k, what) => { if (d[k] === undefined) throw new Error(what + " : « " + k + " » manquant"); };
@@ -36,6 +39,12 @@ window.Royaume = (() => {
   R.chapitre = (d) => { need(d, "n", "chapitre"); R.chapitres[d.n] = d; };
   R.article = (d) => { need(d, "id", "article"); R.boutique.push(d); };
   R.debut = (script) => { R.prologue = script; };
+  R.branche = (d) => { need(d, "id", "branche"); R.branches[d.id] = d; };
+  R.talent = (d) => {
+    need(d, "id", "talent"); need(d, "branche", "talent " + d.id);
+    R.talents[d.id] = Object.assign({ rangs: 1, requis: 0, bonus: {} }, d);
+    if (!R.ordreTalents.includes(d.id)) R.ordreTalents.push(d.id);
+  };
 
   // ---- outils pour dessiner les cartes en caractères (voir CONTENU.md pour la légende)
   function grid(w, h, fill) {
