@@ -130,6 +130,21 @@ Il se joue **une seule fois**. Sans `zone`, il se déclenche dès que `si` devie
 
 ---
 
+## Trucs utiles (appris au chapitre 2)
+
+- **Interagir avec une case** (pierre, ronces, chêne…) : une clé de `signs` marche sur n'importe
+  quelle case, pas seulement un panneau. Mettre le script dans `R.scenes.xxx` (`histoire.js`) et le
+  brancher dans la carte : `signs: { "13,11": R.scenes.pierre }`. Écrire les répliques en
+  `{ n: "", t: "…" }`, sinon le moteur les attribue au « Panneau ».
+- **Obstacle qui s'ouvre** (chêne abattu, ronces tranchées) : `obstacles(g, [{ cases, car, apres, ouvert(S) }])`
+  dans le `sol` de la carte (`cartes.js`). La grille suit le drapeau, même après un rechargement.
+- **Faire apparaître un ennemi en pleine scène** : lui donner `si: (S) => S.flag("x")`, puis dans le
+  script `{ fondu: (S) => { S.set("x"); S.aller("carte", x, y); } }` (revenir sur la carte relit les ennemis).
+- **Quête lancée par l'histoire** : `dispo: () => false`, puis `S.commencer(id)` (souvent dans le
+  `surFin` de la quête précédente). Sans `donneur` ni `rendre`, elle se termine seule.
+- **Quêtes secondaires** : disponibles n'importe quand (pas liées à un chapitre) ; difficulté en tête
+  du résumé : ★ facile, ★★ moyenne, ★★★ difficile.
+
 ## Légende des cartes
 
 | Car. | Quoi | Solide |

@@ -17,6 +17,16 @@
     look: { peau: "#d9ae82", cheveux: "#e2e2e2", coiffure: "long", barbe: "#ececec", haut: "#5b4a7c", bas: "#3b3150", robe: true, accessoire: "baton", vieux: true },
     paroles: [
       { si: nuit, dit: ["Il est tard, chevalier. Les honnêtes gens dorment.", "…Et ceux qui ne dorment pas finissent par voir des choses."] },
+      // chapitre 2
+      { si: (S) => S.quete("secondEssai") === "done" && S.flag("epeeTiree"), dit: [
+        "Elle a bougé pour toi. Pour toi seul.",
+        "Mange bien, dors bien, chevalier. Il te faut des forces. Bientôt.",
+      ] },
+      { si: (S) => S.quete("secondEssai") === "done", dit: ["La pierre t'attend encore, tu sais. Elle est patiente.", "Moi aussi."] },
+      { si: (S) => S.chapitre() >= 2 && !S.flag("roncesFuite"), dit: [
+        "L'amulette te tire quelque part, n'est-ce pas ?",
+        "Suis-la, chevalier. Elle sait où tu dois aller.",
+      ] },
       { si: (S) => S.quete("amulette") === "done", dit: [
         "On dit que tu portes l'amulette du vieux gardien.",
         "Garde-la près de toi. Elle te mènera là où tu dois aller.",
@@ -57,6 +67,27 @@
           ] },
         ] },
       ] },
+      // le pain des gardiens : l'anneau de jonc trouvé sur la pierre
+      { si: (S) => S.a("anneauTresse"), une: "anneauMaelle", dit: [
+        { n: "", t: "Tu lui montres l'anneau de jonc tressé." },
+        "Où as-tu trouvé ça ?",
+        { n: "", t: "Elle le prend du bout des doigts." },
+        "Quand on était petits, Aldric m'en tressait un par jour. Avec les joncs de la rivière.",
+        "La miche a disparu, et à la place… il y avait ça ?",
+        "Alors il est vivant. Quelque part, il est encore vivant.",
+        { faire: (S) => { S.retirer("anneauTresse"); S.set("anneauDonne"); S.xp(20); } },
+      ] },
+      // après « Le pain des gardiens » : elle te nourrit (soin complet) à chaque visite
+      { si: (S) => S.quete("pain") === "done", dit: [
+        { si: (S) => S.flag("anneauDonne"), alors: ["Je porte son anneau près de la bague. Ça me fait du bien."] },
+        "Assieds-toi. Mange un morceau.",
+        { faire: (S) => { S.soigner(); S.toast("Maëlle te nourrit : cœurs restaurés"); } },
+        "Voilà. Tu as meilleure mine.",
+      ] },
+      { si: (S) => S.flag("roncesFuite") && S.flag("lettreDonnee"), dit: [
+        "Gaspard dit que tu es allé à la clairière.",
+        "Tu as trouvé quelque chose ? … Non. Ne dis rien. Pas encore.",
+      ] },
       { si: (S) => S.flag("lettreDonnee"), dit: [
         "Je relis sa lettre tous les soirs.",
         "S'il est encore quelque part… ramène-le-moi. Ou ramène-moi la vérité.",
@@ -73,6 +104,16 @@
     ou: () => ({ carte: "village", x: 20, y: 34 }),
     look: { peau: "#c99468", cheveux: "#3a2a18", coiffure: "court", barbe: "#4a3220", haut: "#8a3e32", bas: "#4a3a2a", accessoire: "hache" },
     paroles: [
+      // chapitre 2
+      { si: (S) => S.flag("roncesCoupees"), dit: [
+        "Les Saules, au sud. Ma grand-mère disait qu'une vieille vit là-bas, dans le marais.",
+        "Une gardienne, comme mon grand-père. Si elle vit encore, elle sait des choses.",
+      ] },
+      { si: (S) => S.quete("scierie") === "done", une: "gaspardGris", dit: ["Grand-Gris… J'en rêve encore. Merci, chevalier.", "Ce cri, garde-le pour les mauvais jours."] },
+      { si: (S) => S.flag("sentierOuvert"), dit: [
+        "Le chêne s'est laissé couper comme du beurre. Quarante hivers…",
+        "Ta breloque, c'est pas une breloque. Garde-la bien.",
+      ] },
       { si: (S) => S.quete("amulette") === "done", dit: [
         "L'épée dans la pierre, au fond de la forêt… Mon grand-père la gardait.",
         "Il disait : « Personne ne la retire. Jamais. » Il ne disait pas pourquoi.",
@@ -103,9 +144,22 @@
   // ------------------------------------------------------------ Pia
   R.personnage({
     id: "pia", nom: "Pia",
-    ou: (S) => S.flag("piaNuit") ? { carte: "village", x: 13, y: 19 } : { carte: "village", x: 3, y: 18 },
+    ou: (S) => {
+      if (S.quete("piaPerdue") === "active") return S.flag("piaRetrouvee") ? { carte: "chaumiereA", x: 3, y: 3 } : { carte: "village", x: 3, y: 38 };
+      return S.flag("piaNuit") ? { carte: "village", x: 13, y: 19 } : { carte: "village", x: 3, y: 18 };
+    },
     look: { peau: "#e8bd92", cheveux: "#b5652e", coiffure: "nattes", haut: "#5d7fa8", bas: "#3d4f6a", robe: true, enfant: true },
     paroles: [
+      { si: (S) => S.quete("piaPerdue") === "active", dit: ["Maman crie pas. C'est pire quand elle crie pas."] },
+      { si: (S) => S.flag("roncesFuite"), une: "piaClairiere", dit: [
+        "T'es allé dans la clairière ! Il était là ? Le chevalier de branches ?",
+        { n: "", t: "Tu hoches la tête." },
+        "Je le savais ! Il avait l'air triste ? … Moi je crois qu'il est triste.",
+      ] },
+      { si: (S) => S.quete("piaPerdue") === "done", dit: [
+        "Le gant, je l'ai trouvé près d'un trou plein de racines. Elles bougeaient.",
+        "Tu crois que c'est à lui ? Au chevalier de branches ?",
+      ] },
       { si: (S) => S.quete("branches") === "done", dit: ["Tu crois qu'il est méchant, le chevalier de branches ?", "Moi je crois qu'il est triste."] },
       { dit: ["Tu veux jouer à cache-cache ? … Non ? Bon."] },
     ],
@@ -117,6 +171,7 @@
     ou: () => ({ carte: "chaumiereA", x: 5, y: 2 }),
     look: { peau: "#e3b58a", cheveux: "#a8582a", coiffure: "long", haut: "#6b8f6b", bas: "#4a5e48", robe: true, tablier: "#d8ccb4" },
     paroles: [
+      { si: (S) => S.quete("piaPerdue") === "done", dit: ["Pia ne sort plus sans me le dire. Enfin… elle essaie.", "Merci encore, chevalier."] },
       { si: (S) => S.flag("piaVu"), dit: ["Pia dit que tu l'as vu, toi aussi. Le chevalier de branches.", "…Je préfère ne pas y penser. Garde-la loin de la forêt, veux-tu ?"] },
       { dit: [
         "Bonjour, chevalier. Pia t'a déjà raconté ses histoires de chevalier en branches ?",
@@ -131,6 +186,10 @@
     ou: (S) => S.quete("potager") === "done" && !nuit(S) ? { carte: "village", x: 18, y: 18 } : { carte: "chaumiereB", x: 5, y: 2 },
     look: { peau: "#cf9e74", cheveux: "#9a9a9a", coiffure: "court", haut: "#8a7a4a", bas: "#4a4030", chapeau: "bonnet", vieux: true },
     paroles: [
+      { si: (S) => S.chapitre() >= 2, dit: [
+        "Des ronces ! Dans mes choux ! Ce matin !",
+        "Ça pousse pas en une nuit, des ronces. Sauf ici, faut croire.",
+      ] },
       { si: (S) => S.quete("potager") === "done", dit: [
         "Mon potager respire ! Mes choux te saluent, chevalier.",
         "Quarante ans que je cultive ici. Les bêtes de la forêt n'avaient jamais osé sortir.",
@@ -146,6 +205,7 @@
   // ------------------------------------------------------------ le chevalier de ronces (apparition)
   R.personnage({
     id: "ronces", nom: "???", muet: true, dessin: "ronces",
-    ou: (S) => S.flag("roncesVisible") ? { carte: "village", x: 12, y: 24 } : null,
+    ou: (S) => S.flag("roncesVisible") ? { carte: "village", x: 12, y: 24 }
+      : S.flag("roncesClairiere") ? { carte: "clairiere", x: 13, y: 10 } : null,
   });
 })();

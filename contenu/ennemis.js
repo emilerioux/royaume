@@ -30,4 +30,33 @@
     ],
     butin: ["cle"],
   });
+
+  // ================================================== chapitre 2
+  // (dessin du loup en attendant les leurs : voir « À dessiner » dans SCENARIO.md)
+  R.ennemi({
+    id: "crocRonce", nom: "Croc-de-Ronce", dessin: "loup",
+    boss: true, unique: "crocVaincu",
+    pv: 30, vitesse: 0.5, rayon: 9, degats: 1.5, aggro: 170, or: [12, 18], xp: 70,
+    phases: [
+      { sous: 0.5, comportement: "charge", vitesse: 0.6,
+        message: "Croc-de-Ronce hérisse ses épines et gratte la terre…" },
+    ],
+    surMort: (S) => S.set("crocVaincu"),
+  });
+
+  R.ennemi({
+    id: "loupRonce", nom: "Loup des ronces", dessin: "loup", elite: false,
+    pv: 6, vitesse: 0.6, rayon: 6, degats: 1, aggro: 130, or: [2, 5], xp: 12,
+  });
+
+  // la scierie hantée (quête secondaire ★★★)
+  R.ennemi({
+    id: "grandGris", nom: "Grand-Gris, chef de meute", dessin: "loup",
+    boss: true, unique: "grandGrisVaincu",
+    pv: 36, vitesse: 0.62, rayon: 9, degats: 1.5, aggro: 170, or: [15, 25], xp: 60,
+    phases: [
+      { sous: 0.6, comportement: "charge", message: "Grand-Gris hurle : la meute se resserre !" },
+      { sous: 0.25, vitesse: 0.8, message: "Grand-Gris devient fou de rage !" },
+    ],
+  });
 })();

@@ -3,6 +3,32 @@
 (() => {
   const R = Royaume, { grid, put, rect, border, hline, vline, scatter } = R.grille;
 
+  // Scènes jouées en interagissant avec une case (pierre, ronces, chêne…) : écrites dans
+  // contenu/histoire.js (R.scenes.xxx), branchées ici dans `signs`. Une clé de `signs` marche
+  // sur n'importe quelle case, pas seulement un panneau « S ».
+  R.scenes = R.scenes || {};
+
+  // Ronces et chêne mort : dessinés comme des arbres tant que la tuile « R » (ronces) n'a pas
+  // de dessin. Quand elle en aura un, remplacer "T" par "R".
+  const RONCE = "T";
+
+  // Obstacles qui s'ouvrent avec l'histoire (chêne abattu, ronces tranchées).
+  // Le moteur ne les connaît pas : un objet « sol » invisible remet la grille à jour à chaque
+  // image (sa condition `si` fait le travail et répond toujours non). Ça tient après un
+  // rechargement, puisque tout dépend des drapeaux.
+  function obstacles(g, liste) {
+    return {
+      id: "_obstacles", objet: "", x: -9, y: -9,
+      si: (S) => {
+        for (const o of liste) {
+          const c = o.ouvert(S) ? o.apres : o.car;
+          for (const [x, y] of o.cases) if (g[y][x] !== c) g[y][x] = c;
+        }
+        return false;
+      },
+    };
+  }
+
   // ======================================================== Bonrepos + forêt
   // Village (nord) + forêt (sud) = UNE seule carte continue.
   R.carte({
@@ -77,6 +103,22 @@
       scatter(g, "~", 22, (x, y) => y < forestY + 1, 31);
       scatter(g, ",", 9, (x, y) => y < forestY + 1, 41);
 
+      // ============ CHAPITRE 2 (ajouté après les dispersions pour ne pas les déplacer) ============
+      // -------- sentier des gardiens : le chêne mort (23,34) le barre ; (24,34) mène à la clairière
+      put(g, 23, 33, "T"); put(g, 24, 33, "T"); put(g, 24, 35, "T");
+      put(g, 23, 34, RONCE); put(g, 24, 34, "=");
+      // -------- la vieille scierie de Gaspard (sud-est)
+      const scierie = { x: 18, y: 36, w: 4, h: 4, kind: "cottage", door: { x: 19, y: 39 }, to: "scierie", name: "Vieille scierie",
+        style: { toit: "bardeau", mur: "planches" } };
+      buildings.push(scierie);
+      rect(g, scierie.x, scierie.y, scierie.w, scierie.h, "H");
+      put(g, 19, 39, "="); hline(g, 13, 19, 40, "=");
+      put(g, 20, 40, "S");                                       // panneau de la scierie
+      put(g, 17, 37, "L"); put(g, 22, 37, "L"); put(g, 22, 38, "L");
+
+      const nuitScierie = (S) => S.flag("scierieNuit") && S.quete("scierie") === "active";
+      const piaPerdue = (S) => S.quete("piaPerdue") === "active" && !S.flag("piaRetrouvee");
+
       return {
         id: "village", g, name: "Village de Bonrepos", zone: "exterieur", forestY, buildings,
         portals: [{ x: 12, y: 41.5, name: "Grotte" }],
@@ -89,22 +131,33 @@
           { x: 17, y: 14, to: "chaumiereB", tx: 4, ty: 5 },
           { x: 11, y: 41, to: "grotte", tx: 8, ty: 11 },
           { x: 12, y: 41, to: "grotte", tx: 8, ty: 11 },
+          { x: 19, y: 39, to: "scierie", tx: 5, ty: 6 },
+          { x: 24, y: 34, to: "clairiere", tx: 2, ty: 14 },
         ],
         signs: {
           "10,10": ["« Bonrepos — Que ton sommeil soit doux. »", "Au sud, par la trouée : la forêt. Une brute rôderait dans la grotte."],
           "8,26": ["Sentier de la forêt.", "Nord : le village. Est : le chantier de Gaspard. Sud : la grotte."],
+          "23,34": R.scenes.chene,       // le chêne mort du sentier des gardiens
+          "20,40": R.scenes.scierie,     // panneau de la scierie (attendre la nuit)
         },
         enemies: [
           { type: "slime", x: 7, y: 25 }, { type: "slime", x: 16, y: 27 },
           { type: "slime", x: 9, y: 33 }, { type: "slime", x: 19, y: 31 },
           { type: "slime", x: 6, y: 38 }, { type: "slime", x: 15, y: 39 },
           { type: "slime", x: 21, y: 28 },
-          { type: "wolf", x: 5, y: 40 }, { type: "wolf", x: 22, y: 37 },
+          { type: "wolf", x: 5, y: 40 }, { type: "wolf", x: 23, y: 40 },
+          // Pia s'est perdue : deux loups rôdent autour d'elle
+          { type: "wolf", x: 6, y: 37, si: piaPerdue }, { type: "wolf", x: 2, y: 34, si: piaPerdue },
+          // la scierie hantée, la nuit : la meute et Grand-Gris
+          { type: "wolf", x: 16, y: 38, si: nuitScierie }, { type: "wolf", x: 23, y: 38, si: nuitScierie },
+          { type: "wolf", x: 15, y: 41, si: nuitScierie }, { type: "wolf", x: 23, y: 41, si: nuitScierie },
+          { type: "grandGris", x: 20, y: 41, si: nuitScierie },
         ],
         wells: ["13,8", "14,8", "13,9", "14,9"],
         // objets posés au sol (ramassés en marchant dessus)
         sol: [
           { id: "caisseOdon", objet: "caisse", x: 2, y: 39, si: (S) => S.quete("caisse") === "active" },
+          obstacles(g, [{ cases: [[23, 34]], car: RONCE, apres: ".", ouvert: (S) => S.flag("sentierOuvert") }]),
         ],
         // guirlandes des noces d'Aldric et Maëlle, jamais décrochées (en cases)
         guirlandes: [
@@ -164,6 +217,14 @@
     w: 9, h: 7, door: 4, back: { x: 17, y: 15 }, hearth: [7, 1],
     furniture: [[7, 1, "h"], [2, 4, "b"], [5, 4, "t"], [1, 1, "k"], [6, 3, "u"]],
   });
+  interieur("scierie", "Vieille scierie", {
+    w: 11, h: 8, door: 5, back: { x: 19, y: 40 },
+    furniture: [[1, 1, "L"], [2, 1, "L"], [1, 2, "L"], [7, 3, "t"], [9, 5, "c"], [9, 4, "c"], [1, 5, "v"], [5, 4, "u"]],
+    signs: {
+      "5,1": ["Une grande scie de long, mangée par la rouille.", "Sur les poteaux, tout autour : des marques de griffes, profondes comme des doigts."],
+      "8,1": ["Une épine longue comme un clou est plantée dans le bois.", "Noire. Elle suinte encore une sève couleur d'ambre."],
+    },
+  });
 
   // ======================================================== grotte
   R.carte({
@@ -192,6 +253,66 @@
             ouvre: ["Tu tournes la vieille clé… *clic*.", "À l'intérieur : une amulette ancienne… et une lettre pliée, tachée de boue."],
           },
         },
+      };
+    },
+  });
+
+  // ======================================================== clairière de la pierre (chapitre 2)
+  // Au bout du sentier des gardiens (est du chantier de Gaspard). Une clairière ronde et muette,
+  // un cercle de menhirs, l'épée dans la pierre au centre ; au sud, la vieille route des Saules,
+  // bouchée par les ronces (coupées à la hache à la fin du chapitre).
+  R.carte({
+    id: "clairiere",
+    construire() {
+      const W = 26, H = 32, g = grid(W, H, ".");
+      const cx = 13, cy = 11;                       // l'épée dans la pierre
+      // forêt dense autour d'une clairière ronde (bord irrégulier, toujours le même)
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const bruit = (((x * 92837 + y * 6151) >>> 0) % 7) / 7 * 1.6;
+        if (Math.hypot(x - cx, (y - cy) * 1.1) > 8.6 + bruit) put(g, x, y, "T");
+      }
+      border(g, "T");
+      // sentier des gardiens (ouest, depuis Bonrepos)
+      rect(g, 1, 13, 5, 3, "."); hline(g, 1, 6, 14, "=");
+      // couloir sud : la vieille route des Saules
+      rect(g, 11, 19, 5, 12, ".");
+      vline(g, 16, 30, 13, "=");
+      // menhirs en cercle + la pierre au centre
+      for (const [x, y] of [[10, 7], [16, 7], [8, 11], [18, 11], [10, 15], [16, 15]]) put(g, x, y, "r");
+      put(g, cx, cy, "r");
+      // ronces (tranchées à la hache)
+      const ronces = [[11, 23], [12, 23], [13, 23], [14, 23], [15, 23]];
+      for (const [x, y] of ronces) put(g, x, y, RONCE);
+      // fleurs, hautes herbes, champignons
+      scatter(g, ",", 10, (x, y) => y > 18, 7);
+      scatter(g, "~", 9, (x, y) => y > 18, 19);
+      scatter(g, "m", 7, null, 29);
+
+      const scenes = {};
+      scenes[cx + "," + cy] = R.scenes.pierre;
+      for (const [x, y] of ronces) scenes[x + "," + y] = R.scenes.ronces;
+      const nar = (t) => ({ n: "", t });          // narration (sinon le moteur affiche « Panneau »)
+      scenes["10,7"] = [nar("Des signes usés, gravés dans le menhir : une main ouverte, posée sur une racine.")];
+      scenes["16,15"] = [nar("Le même signe que sur ton amulette : une main ouverte sur une racine."), nar("Quelqu'un a gratté la pierre, juste à côté. Récemment.")];
+
+      // les loups des ronces (si tu as tiré l'épée une 2e fois) : 3 au total, pas plus
+      const loups = (k) => (S) => S.flag("epeeTiree") && S.tues("loupRonce") < 3 - k;
+      return {
+        id: "clairiere", g, name: "Clairière de la pierre", zone: "exterieur", forestY: 1,
+        portals: [{ x: 1.5, y: 14.5, name: "Bonrepos" }, { x: 13.5, y: 29.5, name: "Route des Saules" }],
+        spawn: { x: 2, y: 14 },
+        transitions: [{ x: 1, y: 14, to: "village", tx: 22, ty: 34 }],
+        signs: scenes,
+        enemies: [
+          { type: "crocRonce", x: 13, y: 16, si: (S) => S.flag("pierreEveillee") },
+          { type: "loupRonce", x: 9, y: 13, si: loups(0) },
+          { type: "loupRonce", x: 17, y: 13, si: loups(1) },
+          { type: "loupRonce", x: 13, y: 17, si: loups(2) },
+        ],
+        wells: [],
+        sol: [
+          obstacles(g, [{ cases: ronces, car: RONCE, apres: ".", ouvert: (S) => S.flag("roncesCoupees") }]),
+        ],
       };
     },
   });

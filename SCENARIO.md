@@ -8,6 +8,12 @@
 > de péripéties avec les PNJ · le chevalier **monte de niveau** et change d'**armes** · graphismes
 > **les plus détaillés possible** · on commence par le prologue + chapitre 1 · on doit pouvoir
 > **ajouter facilement** des quêtes secondaires, des boss, des compétences, etc. (→ `CONTENU.md`).
+>
+> **Décisions d'Emile (2026-12-16), chapitre 2 :** c'est **l'amulette qui guide** vers la clairière
+> (Gaspard ouvre le passage) · à la pierre : **un combat, puis le Chevalier de Ronces fuit** ·
+> **deux choix** (dire ou taire à l'Ancien ce qu'on a vu ; tirer l'épée une 2ᵉ fois ou la lâcher) ·
+> les **quêtes secondaires sont disponibles n'importe quand** (pas liées à un chapitre), avec des
+> **difficultés et des récompenses variées** (★ à ★★★ dans le journal).
 
 ## Où on en est
 
@@ -18,7 +24,9 @@
 | Armes | ✅ épée de bois, épée de fer (+ affûtage) ; hache, lance, marteau déjà codées pour la suite |
 | Boss à phases | ✅ la Brute (charge quand elle passe sous 50 %) |
 | Jour / nuit | ✅ la nuit avec Pia, lanternes et fenêtres qui éclairent |
-| Chapitres 2 à 6 | à écrire et à coder |
+| Chapitre 2 (la clairière) | ✅ jouable : 5 quêtes principales, choix 2a (dire/taire) et 2b (tirer/lâcher), mini-boss Croc-de-Ronce, fin de chapitre |
+| Quêtes secondaires « n'importe quand » | ✅ 4 nouvelles : cartes de l'Ancien ★, pain des gardiens ★, Pia perdue ★★, scierie hantée ★★★ |
+| Chapitres 3 à 6 | à écrire et à coder |
 
 ## Le pitch
 
@@ -106,11 +114,43 @@ Chaque arme a **3 niveaux d'amélioration** chez Odon puis chez Brune (matériau
   **Les dettes d'Odon** (récupérer une marchandise volée).
 
 ### Chapitre 2 : La clairière de la pierre
-- Nouvelle zone au fond de la forêt. L'épée réagit à l'amulette. Elle refuse ta main. Des ronces
-  jaillissent : premier aperçu du Chevalier de Ronces, qui fuit.
-- L'Ancien, soudain très intéressé, te pousse à « réessayer quand tu seras plus fort ».
-- Gaspard te confie sa **hache** pour couper les ronces vers le sud.
-- Secondaire : **La scierie hantée** de Gaspard.
+Le chapitre s'ouvre tout seul quand le chapitre 1 se termine (carton « Chapitre 2 ») : cette
+nuit-là, l'amulette ne refroidit pas, elle bat comme un second cœur et tire vers l'est.
+
+1. **Le sentier des gardiens** (Gaspard). « Elle chauffe, hein ? » Derrière son chantier, à l'est,
+   un **vieux chêne mort** barre l'ancien sentier des gardiens. Il est tombé l'hiver où Aldric a
+   disparu, et la hache de Gaspard rebondit dessus « comme sur de la pierre » (rappel du ch. 1).
+   Quand tu t'en approches, l'amulette brûle : posée contre l'écorce, elle fait **fendiller le bois
+   noir**. Gaspard l'abat en trois coups. Le sentier s'ouvre vers la clairière.
+2. **L'épée dans la pierre** (nouvelle zone : la **clairière de la pierre**). Une clairière ronde,
+   silencieuse, *pas un oiseau*, un cercle de menhirs et, au centre, l'épée plantée jusqu'à la garde.
+   Tu poses la main : glacée, puis brûlante. L'épée **te repousse**. La terre gronde, les ronces
+   jaillissent, et **Croc-de-Ronce** sort du bois (mini-boss : un grand loup pris dans les ronces,
+   il charge sous 50 %). À sa mort, le **Chevalier de Ronces** se dresse sur la pierre. Il ne
+   regarde pas toi : il regarde **l'amulette**. Une voix de bois qui craque : « Mae… ». Il fuit vers
+   le sud, et les ronces se referment derrière lui sur la vieille route des Saules.
+3. **Ce que l'Ancien veut savoir** (l'Ancien). Il sait d'où tu viens avant que tu parles (« cette
+   boue noire ne se trouve que là-bas »).
+   - 🔀 **Choix 2a :** lui parler du Chevalier de Ronces, ou dire que tu n'as vu qu'un loup.
+     - *Dire* → il se trahit (« Il tient encore debout, alors… ») puis se reprend. Drapeau `ancienSait`.
+     - *Taire* → « Un loup. Seulement un loup. » Il fixe ton amulette tout du long. Drapeau `ancienIgnore`.
+     - Au ch. 6, s'il sait, il s'attend à toi ; sinon il est pris de court.
+   - Dans les deux cas, il te pousse à **retourner tirer l'épée** « maintenant que tu es plus fort ».
+4. **Le second essai** (l'Ancien). Retour à la pierre.
+   - 🔀 **Choix 2b :** tirer de toutes tes forces, ou lâcher la garde.
+     - *Tirer* → l'épée glisse **d'un cheveu** ; sous la terre, quelque chose s'étire ; une voix sans
+       bouche : « …Bientôt. » Les ronces te repoussent et lâchent **trois loups des ronces**.
+       L'Ancien est ravi (« Elle a bougé pour toi. Pour toi seul. »). Drapeau `epeeTiree`.
+     - *Lâcher* → l'amulette refroidit, comme soulagée ; une voix très ancienne, celle du grand-père
+       de Gaspard : « Personne ne la retire. Jamais. » L'Ancien : « La peur passe, chevalier. Elle
+       passe toujours. » Drapeau `epeeRefusee`.
+5. **La hache du grand-père** (Gaspard). Il réagit à ton choix (« T'es fou ? » / « T'as plus de
+   jugeote qu'Aldric »), puis te confie la **hache** de son grand-père : elle seule tranche les ronces
+   qui bouchent la route du sud. Tu les coupes (face aux ronces, bouton d'action), tu avances :
+   au loin, une lanterne verte vacille dans la brume du marais. **Fin du chapitre 2.**
+
+Dans tout le chapitre, les PNJ ont de nouvelles répliques (Firmin trouve des ronces dans ses choux,
+Pia veut savoir si « il » était là, Odon n'en revient pas que Gaspard t'ait prêté *sa* hache…).
 
 ### Chapitre 3 : Le marais des Saules
 - Brume basse, crapauds, feux follets, passerelles qui s'effondrent.
@@ -147,6 +187,48 @@ Chaque arme a **3 niveaux d'amélioration** chez Odon puis chez Brune (matériau
 ### Épilogue
 L'épilogue est construit morceau par morceau à partir des choix (sort d'Aldric, de Maëlle, du
 village, de l'épée). **❓** On confirme cette idée, ou 3 fins nettes ?
+
+## Quêtes secondaires (disponibles n'importe quand)
+
+Règle d'Emile : une quête secondaire n'est **pas liée à un chapitre**. Elle s'ouvre dès que c'est
+logique (souvent dès l'arrivée) et reste disponible ensuite. La **difficulté** et la **récompense**
+varient ; le journal affiche ★ (facile), ★★ (moyenne), ★★★ (difficile).
+
+| Quête | Qui | Dès | Difficulté | Récompense |
+|---|---|---|---|---|
+| La caisse d'Odon | Odon | l'arrivée | ★ | 25 or, 30 XP, épée de fer à moitié prix |
+| Le chevalier de branches | Pia | l'arrivée | ★ | 10 or, 40 XP |
+| **Les cartes de l'Ancien** | Odon → l'Ancien | l'arrivée | ★ | 15 or, 25 XP + un indice |
+| **Le pain des gardiens** | Maëlle | le sentier ouvert (ch. 2) | ★ | 30 XP + **Maëlle te soigne gratuitement** |
+| **Pia s'est perdue** | Rosalie | l'arrivée | ★★ | 20 or, 50 XP, **+1 cœur**, le gant d'Aldric |
+| **La scierie hantée** | Gaspard | l'arrivée | ★★★ | 60 or, 120 XP, **Cri du gardien** |
+
+- **Les cartes de l'Ancien** : Odon te demande de livrer une carte de la forêt à l'Ancien (il lui en
+  achète « beaucoup »). 🔀 Tu peux la dérouler avant de la donner : la clairière est entourée de
+  rouge jusqu'à trouer le papier, et dans la marge : « Le nouveau. Jeune. Vigoureux. Sans attaches. »,
+  les mots de la lettre au roi. Si tu l'as ouverte, l'Ancien le devine. Drapeau `carteLue`.
+- **Le pain des gardiens** : Maëlle veut poser une miche aux noix sur la pierre, « pour lui ». Tu la
+  poses. Plus tard, la miche a disparu ; à sa place, un **anneau de jonc tressé**. Maëlle le reconnaît :
+  Aldric en tressait quand ils étaient enfants. Ensuite, elle te nourrit (soin complet) à chaque visite.
+- **Pia s'est perdue** : partie « chercher le chevalier de branches » dans la forêt, à l'ouest,
+  au-delà de la rivière, avec des loups autour. Elle a trouvé un **gant de fer gravé d'un A** près d'un
+  trou plein de racines « qui bougeaient ». Rosalie te donne le cœur de chêne de son mari (+1 cœur).
+  Le gant servira plus tard (Brune le reconnaîtra au ch. 4).
+- **La scierie hantée** : la vieille scierie de Gaspard, au sud-est de la forêt. La nuit, « ça hurle,
+  ça gratte ». Tu y attends la nuit (panneau devant la porte) : une meute de quatre loups et leur chef,
+  **Grand-Gris** (boss, charge). Sur leurs pattes : des **épines plantées dans la chair**. La Racine
+  s'étend. Gaspard t'apprend le **Cri du gardien**, celui que son grand-père poussait contre les loups.
+
+## À dessiner (pour la session graphique)
+Le chapitre 2 marche avec les dessins actuels, mais certaines choses n'ont pas encore de dessin propre :
+- **L'épée dans la pierre** : pour l'instant un rocher (`r`) au centre de la clairière.
+- **Les ronces** qui bouchent la route du sud et le **chêne mort** du sentier : des arbres (`T`).
+  La tuile `R` est déjà solide et réservée dans le moteur ; quand elle sera dessinée, il suffit de
+  changer `RONCE = "T"` en `"R"` dans `contenu/cartes.js`.
+- **Croc-de-Ronce**, **Grand-Gris** et les **loups des ronces** utilisent le dessin du loup
+  (un loup plus gros / couvert de ronces serait mieux).
+- **La couper à l'arme** : la hache a `coupe: ["ronces"]` mais le moteur ne le lit pas encore ; pour
+  l'instant on coupe en se mettant face aux ronces et en appuyant sur le bouton d'action.
 
 ## PNJ plus vivants
 - Chaque PNJ a des répliques **par chapitre** et réagit à ce que tu as fait.
