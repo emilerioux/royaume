@@ -227,6 +227,8 @@ Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("
 - **Montée de niveau** = 1 point de talent + cœurs remplis ; un écran animé propose de le placer
   tout de suite ou plus tard (journal → 🌟 Talents, ou près d'un feu de camp). Pastille dorée sur ☰
   tant qu'il reste des points.
+- **Courbe d'XP** (`xpPour` dans `game.js`) : 100 XP pour le Nv 2, puis +60 par niveau (Nv 4 ≈ fin du
+  chapitre 1, Nv 6 ≈ fin du chapitre 2).
 - **Talents** (`contenu/talents.js`) : 3 branches (Lame, Garde, Souffle). Un talent nouveau = un bloc
   `R.talent({ id, branche, nom, icone, desc, rangs, requis, bonus: { force: 1 } })`. Bonus déjà lus
   par le moteur : `force coeurs parade crit vitesse recharge regen xp cadence volDeVie` ; spéciaux

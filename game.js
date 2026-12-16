@@ -76,7 +76,9 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const val = (v) => (typeof v === "function" ? v(S) : v);
   // expérience nécessaire pour passer du niveau n au niveau n+1
-  const xpPour = (n) => 30 + (n - 1) * 25;
+  // Total cumulé : Nv 2 = 100, Nv 3 = 260, Nv 4 = 480, Nv 5 = 760, Nv 6 = 1100, Nv 8 = 1960.
+  // Repère : fin du chapitre 1 ≈ 500 XP (Nv 4), fin du chapitre 2 ≈ 1300 XP (Nv 6).
+  const xpPour = (n) => 100 + (n - 1) * 60;
 
   // ---------------------------------------------------------------- état
   let state = "title"; // title | play | dialogue | menu | shop | over
