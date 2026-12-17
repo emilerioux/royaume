@@ -148,7 +148,7 @@
   let ambient = [];       // oiseaux, papillons, lucioles
   let shake = 0, hitStop = 0;
 
-  const input = { mx: 0, my: 0, attack: false, interact: false, skill: false };
+  const input = { mx: 0, my: 0, attack: false, interact: false, skill: false, roll: null, arme: false };
   let atkHeld = false; // bouton ⚔️ maintenu -> attaques enchaînées
   let hurtFx = 0;      // minuteur du flash rouge quand on encaisse
   let leftHanded = false;
@@ -243,6 +243,7 @@
       points: 0, talents: {}, rempartUse: false,
       an: Chevalier.etat(), step: 0, attackA: Math.PI / 2, atkBuf: 0, atkFin: -99,   // animation (js/chevalier.js)
       charge: 0, spinFort: false, bash: 0, bashCd: 0, bashA: 0, courant: false,       // attaque chargée, coup de bouclier, attaque en courant
+      roul: 0, roulCd: 0, roulDir: { x: 0, y: 1 },                                     // roulade d'esquive
     });
     lvlQueue.length = 0; lastHurt = -1e9; regenT = 0; comboN = 0;
   }
@@ -311,7 +312,7 @@
     player.x = Math.max(TILE, Math.min((map.w - 1.5) * TILE, tx * TILE + TILE / 2));
     player.y = Math.max(TILE, Math.min((map.h - 1.5) * TILE, ty * TILE + TILE / 2));
     player.kb.x = player.kb.y = 0;
-    player.attack = 0; player.spin = 0; player.dash = 0; player.bash = 0; player.charge = 0; player.spinFort = false;
+    player.attack = 0; player.spin = 0; player.dash = 0; player.bash = 0; player.charge = 0; player.spinFort = false; player.roul = 0;
     if (player.an) { player.an.dir = player.dir; player.an.faceA = Chevalier.ANG[player.dir] || Math.PI / 2; player.an.trail.length = 0; player.an.mortT = -1; player.an.hurtT = 99; }
     footDust.length = 0;
     fx.length = 0;
@@ -548,7 +549,7 @@
   function hasItem(it) { return player.bag.includes(it); }
   function giveItem(it, silent) {
     if (!hasItem(it)) player.bag.push(it);
-    if (!silent) toast("Objet reçu : " + objNom(it));
+    if (!silent) { toast("Objet reçu : " + objNom(it)); Sons.jouer("objet"); }
     refreshQuests();
     save();
   }
@@ -566,6 +567,7 @@
     if (player.armes[id] === undefined) player.armes[id] = 0;
     player.arme = id;
     toast("Nouvelle arme : " + w.nom);
+    Sons.jouer("objet");
     updateHud(); save();
   }
   function learnSkill(id) {
@@ -597,6 +599,7 @@
   }
   function levelUp() {
     burst(player.x, player.y, "level");
+    Sons.jouer("niveau");
     player.hp = player.maxHp;
     player.points++;
     lvlQueue.push(player.level);
@@ -972,6 +975,8 @@
   const lvlNEl = document.getElementById("lvl-n");
   const xpFillEl = document.getElementById("xp-fill");
   const btnC = document.getElementById("btn-c");
+  const btnAEl = document.getElementById("btn-a");
+  const btnWEl = document.getElementById("btn-w");
   const bossEl = document.getElementById("bossbar");
   function updateHud() {
     let h = "";
@@ -985,6 +990,10 @@
     const c = R.competences[player.comp];
     btnC.hidden = !c;
     if (c) { btnC.querySelector(".ci").textContent = c.icone; btnC.setAttribute("aria-label", c.nom); }
+    // bouton rapide d'arme : seulement quand il y a au moins deux sortes d'armes
+    const armesR = armesRapides();
+    btnWEl.hidden = armesR.length < 2;
+    if (!btnWEl.hidden) { const w = curWeapon(); btnWEl.querySelector(".wi").textContent = w.icone; btnWEl.setAttribute("aria-label", "Arme : " + w.nom + " (toucher pour changer)"); }
     // suivi de quête : celle choisie dans 📜, sinon automatique (principales d'abord)
     let track = "";
     const suivie = queteSuivie();
@@ -1007,8 +1016,16 @@
     questBtn.classList.toggle("nouv", R.ordreQuetes.some((id) => { const e = Q(id).state; return (e === "available" || e === "ready") && vues[id] !== e; }));
   }
   // recharge du bouton ✦ + barre du boss (chaque image)
-  let lastCdTxt = "";
+  let lastCdTxt = "", lastChTxt = "";
   function updateLiveHud() {
+    // jauge de charge autour de ⚔️ : se remplit quand on tient le bouton, brille une fois pleine
+    const ch = state === "play" ? Math.min(1, player.charge / CHARGE) : 0;
+    const chTxt = ch > 0.12 ? (ch * 360).toFixed(0) : "0";
+    if (chTxt !== lastChTxt) {
+      btnAEl.style.setProperty("--ch", chTxt + "deg");
+      btnAEl.classList.toggle("charge", ch > 0.12); btnAEl.classList.toggle("pret", ch >= 1);
+      lastChTxt = chTxt;
+    }
     const k = player.cd > 0 ? player.cd / (player.cdMax || 1) : 0;
     const txt = (k * 360).toFixed(0);
     if (txt !== lastCdTxt) { btnC.style.setProperty("--cd", txt + "deg"); btnC.classList.toggle("cooling", k > 0); lastCdTxt = txt; }
@@ -1097,8 +1114,10 @@
     el.innerHTML = types.map((t) => {
       const k = world.kills[t], d = R.ennemis[t], next = PALIERS.find((p) => k < p.n);
       const b = bonusBestiaire(t);
+      const pf = (d.faible || []).map((f) => ICONES[f] + " " + NOMS_FORME[f]).join(", "), rs = (d.resiste || []).map((f) => ICONES[f] + " " + NOMS_FORME[f]).join(", ");
+      const fiche = [pf && "Faible : " + pf, rs && "Résiste : " + rs, d.agile && "Esquive les armes lentes"].filter(Boolean).join(" · ");
       return '<div class="best"><b>' + esc(d.nom || t) + "</b><span>" + k + " vaincu" + (k > 1 ? "s" : "") +
-        (b ? " · +" + b + " dégât" + (b > 1 ? "s" : "") + " contre eux" : "") + "</span>" +
+        (b ? " · +" + b + " dégât" + (b > 1 ? "s" : "") + " contre eux" : "") + "</span>" + (fiche ? '<span class="bf">' + esc(fiche) + "</span>" : "") +
         (next ? '<span class="bn">Prochain palier : ' + next.n + " (+" + next.xp + " XP" + (next.degat ? ", +1 dégât" : "") + ")</span>" : '<span class="bn">Maîtrisé ✓</span>') +
         '<span class="bar"><i style="transform:scaleX(' + (next ? Math.min(1, k / next.n) : 1).toFixed(3) + ')"></i></span></div>';
     }).join("");
@@ -1138,6 +1157,13 @@
     applyLefty();
   });
   applyLefty();
+  // sons et musique (js/sons.js)
+  for (const cle of ["sons", "musique"]) {
+    const b = document.getElementById("btn-" + cle);
+    const maj = () => { const on = !!Sons.reglages[cle]; b.setAttribute("aria-pressed", on ? "true" : "false"); b.querySelector("b").textContent = on ? "Oui" : "Non"; };
+    b.addEventListener("click", () => { Sons.regler(cle, !Sons.reglages[cle]); maj(); });
+    maj();
+  }
 
   // ---------------------------------------------------------------- montée de niveau
   const lvlEl = document.getElementById("lvlup");
@@ -1601,12 +1627,16 @@
   // ---------------------------------------------------------------- entrées
   // joystick
   let stickId = null, stickBase = { x: 0, y: 0 }, stickLast = null;
+  // roulade : un coup de pouce rapide (glissé puis lâché en moins de ~¼ s) au lieu de tenir le joystick
+  let stickT0 = 0, flick = { d: 0, x: 0, y: 1 };
+  let FLICK_MS = 230; const FLICK_PX = 28;
   const stickEl = document.getElementById("stick");
   const knobEl = document.getElementById("knob");
   function stickStart(id, x, y) {
     stickId = id;
     stickBase = { x, y };
     stickLast = { x, y };
+    stickT0 = performance.now(); flick = { d: 0, x: 0, y: 1 };
     stickEl.style.left = x - 59 + "px";
     stickEl.style.top = y - 59 + "px";
     stickEl.classList.add("on");
@@ -1618,6 +1648,7 @@
     stickLast = { x, y };
     let dx = x - stickBase.x, dy = y - stickBase.y;
     const len = Math.hypot(dx, dy) || 1;
+    if (len > flick.d) flick = { d: len, x: dx / len, y: dy / len };
     const R = 46;
     const cl = Math.min(len, R);
     const nx = (dx / len), ny = (dy / len);
@@ -1660,7 +1691,10 @@
   let atkTouch = null;
   const endTouch = (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === stickId) stickEnd();
+      if (t.identifier === stickId) {
+        if (e.type === "touchend" && performance.now() - stickT0 < FLICK_MS && flick.d > FLICK_PX && state === "play") input.roll = { x: flick.x, y: flick.y };
+        stickEnd();
+      }
       if (t.identifier === atkTouch) { atkTouch = null; atkHeld = false; }
     }
   };
@@ -1691,12 +1725,15 @@
   bindBtn(btnA, "attack", (v) => { atkHeld = v; });
   bindBtn(btnB, "interact");
   bindBtn(document.getElementById("btn-c"), "skill");
+  const btnW = document.getElementById("btn-w");
+  bindBtn(btnW, "arme");
   function pressAction(kind) {
     if (state === "dialogue") { advanceDialogue(); return; }
     if (state !== "play") return;
     if (kind === "attack") input.attack = true;
     if (kind === "interact") input.interact = true;
     if (kind === "skill") input.skill = true;
+    if (kind === "arme") input.arme = true;
   }
 
   // clavier (test / desktop)
@@ -1717,6 +1754,8 @@
       if (k === "j" || k === " ") { e.preventDefault(); input.attack = true; }
       if (k === "e" || k === "f") input.interact = true;
       if (k === "k" || k === "shift") input.skill = true;
+      if (k === "c") { const m = Math.hypot(input.mx, input.my); input.roll = m > 0.2 ? { x: input.mx / m, y: input.my / m } : { x: Math.cos(player.an.faceA), y: Math.sin(player.an.faceA) }; }
+      if (k === "x") input.arme = true;
       if (k === "m" || k === "escape" || k === "tab") { e.preventDefault(); openMenu(); }
       if (k === "l") ouvrirQuetes();
     } else if (state === "menu" && (k === "m" || k === "escape")) {
@@ -1736,8 +1775,22 @@
   }
 
   // ---------------------------------------------------------------- boucle : update
+  // musique : calme au village et en forêt, combat dès qu'une bête te prend en chasse (avec 4 s de battement)
+  let combatT = 0;
+  function majMusique(dt) {
+    if (state === "title") { Sons.musique("calme"); return; }
+    let combat = false, boss = false;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - player.x, e.y - player.y);
+      if (e.ia || d < e.aggro * (e.firstHit ? 1.4 : 1)) { combat = true; if (e.def.boss) boss = true; }
+    }
+    if (combat) combatT = 240; else if (combatT > 0) combatT -= dt;
+    Sons.musique(boss ? "boss" : combatT > 0 ? "combat" : "calme");
+  }
   function update(dt) {
     time += dt;
+    majMusique(dt);
     if (hurtFx > 0) hurtFx -= dt;
     if (shake > 0) shake = Math.max(0, shake - dt * 0.5);
     if (state !== "title") { updateFx(dt); updateAmbient(dt); curNpcs = npcsHere(); updateLiveHud(); }
@@ -1758,9 +1811,9 @@
       return;
     }
     if (state !== "play") {
-      input.attack = input.interact = input.skill = false; atkHeld = false;
+      input.attack = input.interact = input.skill = false; input.roll = null; input.arme = false; atkHeld = false;
       // hors jeu (dialogue, menu…) : le chevalier s'arrête en douceur, les pieds se reposent
-      if (player.an && state !== "title") { player.an.vx = player.an.vy = 0; player.attack = 0; player.charge = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
+      if (player.an && state !== "title") { player.an.vx = player.an.vy = 0; player.attack = 0; player.charge = 0; player.roul = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
       return;
     }
     keyboardMove();
@@ -1779,6 +1832,9 @@
     }
     if (player.cd > 0) player.cd = Math.max(0, player.cd - dt);
     if (input.skill) { input.skill = false; useSkill(); }
+    if (input.arme) { input.arme = false; changerArme(); }
+    if (player.roulCd > 0) player.roulCd -= dt;
+    if (input.roll) { const r = input.roll; input.roll = null; roulade(r.x, r.y); }
 
     // attaque : combo de 3 coups (js/chevalier.js) ; le bouton maintenu enchaîne les coups
     const W = curWeapon();
@@ -1790,7 +1846,7 @@
     {
       const G0 = player.attack > 0 ? Chevalier.geste(W.forme, player.step) : null;
       const p0 = player.attack > 0 ? 1 - player.attack / player.atkLen : 1;
-      const libre = player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && an.mortT < 0 &&
+      const libre = player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && player.roul <= 0 && an.mortT < 0 &&
         (player.attack <= 0 || p0 >= G0.cles[G0.cles.length - 1].t);   // on peut enchaîner dès l'accompagnement fini
       if (player.atkBuf > 0 && libre) {
         player.atkBuf = 0;
@@ -1809,6 +1865,8 @@
         player.atkLen = Math.max(6, Chevalier.duree(W.cadence * (1 + bonus("cadence")), step));
         player.attack = player.atkLen;
         player.swing++;
+        Sons.jouer("coup", { forme: W.forme, step });
+        esquives(W);
         player.smashed = false; player.fente = false;
       }
     }
@@ -1832,10 +1890,10 @@
     }
     // attaque chargée : ⚔️ tenu (une fois le coup fini) → l'épée s'arme ; relâché chargé → grand tourbillon
     const tenu = atkHeld || keys["j"] || keys[" "];
-    if (tenu && player.attack <= 0 && player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && player.atkBuf <= 0 && an.mortT < 0) {
+    if (tenu && player.attack <= 0 && player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && player.roul <= 0 && player.atkBuf <= 0 && an.mortT < 0) {
       const avant = player.charge;
       player.charge += dt;
-      if (avant < CHARGE && player.charge >= CHARGE) { burst(player.x, player.y - 4, "charge"); shake = Math.max(shake, 1.2); }
+      if (avant < CHARGE && player.charge >= CHARGE) { burst(player.x, player.y - 4, "charge"); shake = Math.max(shake, 1.2); Sons.jouer("pret"); }
     } else if (!tenu) {
       if (player.charge >= CHARGE) coupCharge();
       player.charge = 0;
@@ -1851,9 +1909,19 @@
     // déplacement : élan, marche / course, demi-tour (js/chevalier.js)
     const mvx = input.mx, mvy = input.my;
     const enCoup = player.attack > 0;
-    const vo = Chevalier.deplacer(an, mvx, mvy, { vitesse: 1 + bonus("vitesse"), lent: enCoup ? 0.3 : player.charge > 0 ? 0.45 : player.bash > 0 ? 0.2 : 1, bloque: player.dash > 0 || an.mortT >= 0 }, dt);
+    const vo = Chevalier.deplacer(an, mvx, mvy, { vitesse: 1 + bonus("vitesse"), lent: enCoup ? 0.3 : player.charge > 0 ? 0.45 : player.bash > 0 ? 0.2 : 1, bloque: player.dash > 0 || player.roul > 0 || an.mortT >= 0 }, dt);
     const x0 = player.x, y0 = player.y;
-    if (player.dash > 0) {
+    if (player.roul > 0) {
+      // roulade : part vite, ralentit en se relevant ; il en sort avec un peu d'élan
+      const k = player.roul / ROUL;
+      player.roul = Math.max(0, player.roul - dt);
+      const v = 3.3 * (0.3 + 0.7 * k);
+      moveEntity(player, player.roulDir.x * v * dt, player.roulDir.y * v * dt, 5, 4);
+      an.faceA = Math.atan2(player.roulDir.y, player.roulDir.x);
+      an.vx = player.roulDir.x * 0.9; an.vy = player.roulDir.y * 0.9;
+      if (((time | 0) % 4) === 0) burst(player.x - player.roulDir.x * 3, player.y + 4, "poussiere1");
+      if (player.roul <= 0) burst(player.x, player.y + 4, "elan");
+    } else if (player.dash > 0) {
       player.dash = Math.max(0, player.dash - dt);
       moveEntity(player, player.dashDir.x * 3.4 * dt, player.dashDir.y * 3.4 * dt, 5, 4);
       an.faceA = Math.atan2(player.dashDir.y, player.dashDir.x);
@@ -1871,7 +1939,7 @@
     }
     Chevalier.animer(an, rdx, rdy, dt, {
       viser: enCoup ? player.attackA : player.bash > 0 ? player.bashA : null,
-      occupe: enCoup || player.spin > 0 || player.dash > 0 || player.bash > 0 || player.charge > 0,
+      occupe: enCoup || player.spin > 0 || player.dash > 0 || player.bash > 0 || player.charge > 0 || player.roul > 0,
       pousse: mvx * mvx + mvy * mvy > 0.02,
     });
     if (player.spin > 0) an.dir = player.dir;
@@ -1926,12 +1994,13 @@
   // ---------------------------------------------------------------- compétences (contenu/competences.js)
   // Chaque `effet` d'une compétence correspond à une fonction ici.
   const EFFETS = {
-    tourbillon() { player.spin = 24; player.swing++; shake = Math.max(shake, 2); burst(player.x, player.y, "souffle"); },
+    tourbillon() { player.spin = 24; player.swing++; shake = Math.max(shake, 2); burst(player.x, player.y, "souffle"); Sons.jouer("tourbillon"); },
     ruee() {
       const m = Math.hypot(input.mx, input.my);
       player.dashDir = m > 0.2 ? { x: input.mx / m, y: input.my / m } : { ...DIRV[player.dir] };
       player.dash = 15; player.swing++;
       player.iframe = Math.max(player.iframe, 22);
+      Sons.jouer("ruee");
     },
     souffle() {
       if (player.hp >= player.maxHp) { toast("Tu es déjà en pleine forme."); return false; }
@@ -1940,7 +2009,7 @@
     },
     cri() {
       for (const e of enemies) if (!e.dead && Math.hypot(e.x - player.x, e.y - player.y) < 80) { e.stun = 150; e.ch.st = "idle"; }
-      burst(player.x, player.y, "cri"); shake = Math.max(shake, 4);
+      burst(player.x, player.y, "cri"); shake = Math.max(shake, 4); Sons.jouer("rage");
     },
   };
   // ---------------------------------------------------------------- coups spéciaux
@@ -1949,11 +2018,100 @@
   const LAME_ECHELLE = 0.85;  // taille réaliste : l'épée va de la hanche au sol, le marteau reste plus petit que le torse
   // couleur de la traînée selon l'arme (r,g,b)
   const TRAINEE = { epee: "250,244,226", hache: "255,196,130", lance: "200,232,250", marteau: "255,214,160" };
+  const ROUL = 18;            // durée de la roulade
+  const PARADE = 11;          // fenêtre de parade : les premières images du coup de bouclier
+  const ICONES = { epee: "🗡️", hache: "🪓", lance: "🔱", marteau: "🔨" };
+  const NOMS_FORME = { epee: "épée", hache: "hache", lance: "lance", marteau: "marteau" };
   function coupCharge() {
     player.spin = 24; player.spinFort = true; player.swing++;
     player.iframe = Math.max(player.iframe, 16);
     shake = Math.max(shake, 3.2); hitStop = 2;
     burst(player.x, player.y, "tourbillon");
+    Sons.jouer("tourbillon", { fort: true });
+  }
+  // roulade d'esquive : invulnérable le temps de rouler ; annule le coup en cours (on peut s'en sortir à tout moment)
+  function roulade(dx, dy) {
+    if (player.roul > 0 || player.roulCd > 0 || player.spin > 0 || player.dash > 0 || player.bash > 0 || player.an.mortT >= 0) return;
+    const m = Math.hypot(dx, dy) || 1;
+    player.roulDir = { x: dx / m, y: dy / m };
+    player.roul = ROUL; player.roulCd = ROUL + 10;
+    player.iframe = Math.max(player.iframe, 15);
+    if (player.attack > 0) { player.attack = 0; player.atkFin = time; }
+    player.charge = 0; player.atkBuf = 0;
+    burst(player.x, player.y + 4, "elan");
+    Sons.jouer("roulade");
+  }
+  // armes qu'on fait défiler avec le bouton rapide : la meilleure de chaque sorte (épée, hache…)
+  function armesRapides() {
+    const best = {};
+    for (const id in player.armes) {
+      const w = R.armes[id]; if (!w) continue;
+      const v = w.degats + (player.armes[id] || 0) * 0.9;
+      if (!best[w.forme] || v > best[w.forme].v) best[w.forme] = { id, v };
+    }
+    return Object.keys(best).map((k) => best[k].id);
+  }
+  function changerArme() {
+    const L = armesRapides();
+    if (L.length < 2 || player.attack > 0 || player.spin > 0) return;
+    const cur = R.armes[player.arme], i = L.findIndex((id) => R.armes[id].forme === (cur && cur.forme));
+    player.arme = L[(i + 1) % L.length];
+    player.charge = 0;
+    const w = curWeapon();
+    floatText(player.x, player.y - 24, w.icone + " " + w.nom, "#f0e2c0");
+    Sons.jouer("arme");
+    updateHud(); save();
+  }
+  // points faibles des ennemis (contenu/ennemis.js : faible / resiste / agile)
+  function efficacite(e, forme) {
+    const d = e.def;
+    if (d.faible && d.faible.includes(forme)) return "faible";
+    if (d.resiste && d.resiste.includes(forme)) return "resiste";
+    return "";
+  }
+  // une bête agile esquive les armes lentes (hache, marteau) si elle voit le coup venir
+  function esquives(W) {
+    if (W.cadence < 16) return;
+    for (const e of enemies) {
+      if (e.dead || !e.def.agile || e.stun > 0 || e.desequilibre > 0 || (e.ia && e.ia.mode === "assaut")) continue;
+      if ((e.esqCd || 0) > time) continue;
+      const dx = e.x - player.x, dy = e.y - player.y, d = Math.hypot(dx, dy) || 1;
+      if (d > W.portee + e.r + 16) continue;
+      e.esqCd = time + 90;
+      if (Math.random() > 0.5) continue;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      e.kb.x = (dx / d) * 3.2 - (dy / d) * side * 2.2; e.kb.y = (dy / d) * 3.2 + (dx / d) * side * 2.2;
+      e.esquive = time;
+      floatText(e.x, e.y - e.r - 8, "Esquive !", "#cfd6e0");
+      Sons.jouer("esquive");
+      aide("agile", "Les loups sautent de côté quand ils voient venir une arme lente. Une épée est plus vive.");
+    }
+  }
+  // petits conseils de combat, une seule fois par partie
+  function aide(id, txt) {
+    world.aides = world.aides || {};
+    if (world.aides[id]) return;
+    world.aides[id] = true;
+    toast(txt);
+  }
+  // parade réussie : l'ennemi est déséquilibré, le prochain coup est un « Contre ! » à double dégâts
+  function parer(e) {
+    const nx = e.x - player.x, ny = e.y - player.y, d = Math.hypot(nx, ny) || 1;
+    e.stun = Math.max(e.stun, e.def.boss ? 55 : 110);
+    e.desequilibre = e.def.boss ? 70 : 130;
+    e.kb.x = (nx / d) * (e.def.boss ? 2 : 4.5); e.kb.y = (ny / d) * (e.def.boss ? 2 : 4.5);
+    if (e.ch.st === "dash" || e.ch.st === "windup") { e.ch.st = "stun"; e.ch.t = e.def.boss ? 55 : 80; }
+    finAssaut(e);
+    e.flash = 8; e.hitT = 0; e.hitA = Math.atan2(ny, nx);
+    e.lastSwing = player.swing;
+    player.iframe = Math.max(player.iframe, 24);
+    player.bashCd = 0;
+    hitStop = 7; shake = Math.max(shake, 3.5);
+    const mx = (player.x + e.x) / 2, my = (player.y + e.y) / 2;
+    burst(mx, my - 4, "parade");
+    sparks(mx, my - 4, Math.atan2(ny, nx));
+    floatText(player.x, player.y - 24, "Parade !", "#ffe08a");
+    Sons.jouer("parade");
   }
   // ✋ devient 🛡️ quand il n'y a personne à qui parler ni rien à fouiller
   let iconeB = "", iconeT = 0;
@@ -1974,17 +2132,18 @@
     if (ic !== iconeB) { iconeB = ic; btnB.textContent = ic; btnB.setAttribute("aria-label", proche ? "Parler / fouiller" : "Coup de bouclier"); }
   }
   function coupBouclier() {
-    if (player.bashCd > 0 || player.bash > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0 || player.an.mortT >= 0) return;
+    if (player.bashCd > 0 || player.bash > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0 || player.roul > 0 || player.an.mortT >= 0) return;
     let a = player.an.faceA;
     if (input.mx * input.mx + input.my * input.my > 0.04) a = Math.atan2(input.my, input.mx);
     a = viserEnnemi(a);
     player.bashA = a; player.bash = BASH; player.bashCd = 42; player.swing++;
     player.charge = 0;
+    Sons.jouer("bouclier");
     Chevalier.pousser(player.an, Math.cos(a) * 1.4, Math.sin(a) * 1.4);
   }
   function useSkill() {
     const c = R.competences[player.comp];
-    if (!c || player.cd > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0) return;
+    if (!c || player.cd > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0 || player.roul > 0) return;
     const fn = EFFETS[c.effet];
     if (!fn || fn(c) === false) return;
     player.cd = player.cdMax = Math.round(c.recharge * Math.max(0.3, 1 + bonus("recharge")));
@@ -2036,6 +2195,9 @@
 
   function hitEnemy(e, b) {
     const W = curWeapon();
+    // le bouclier arrive pendant que la bête attaque : parade
+    const attaque = (e.ia && (e.ia.mode === "assaut" || (e.ia.mode === "prep" && e.ia.t < 8))) || e.ch.st === "dash";
+    if (b.bouclier && attaque) { parer(e); return; }
     let dmg = weaponDmg();
     if (b.fort) dmg = dmg * 2;
     else if (b.round) { const c = R.competences[player.comp]; dmg = Math.max(1, dmg + ((c && c.degats) || 0) - 1); }
@@ -2043,6 +2205,13 @@
     const final = !b.round && !b.bouclier && player.step === 3;            // 3e coup du combo : plus fort, repousse plus loin
     if (final) dmg = Math.ceil(dmg * 1.5);
     dmg += bonusBestiaire(e.type);
+    // la bonne arme contre la bonne bête (contenu/ennemis.js)
+    const eff = b.bouclier ? "" : efficacite(e, W.forme);
+    if (eff === "faible") dmg = Math.ceil(dmg * 1.6);
+    if (eff === "resiste") dmg = Math.max(1, Math.round(dmg * 0.6));
+    // après une parade : contre à double dégâts
+    const contre = e.desequilibre > 0 && !b.bouclier;
+    if (contre) { dmg *= 2; e.desequilibre = 0; }
     const crit = Math.random() < bonus("crit");
     if (crit) dmg *= 2;
     if (!e.firstHit) e.firstHit = time;      // début du combat contre cet ennemi (pour « sans une égratignure »)
@@ -2052,15 +2221,26 @@
     if (b.round) { const a = Math.atan2(e.y - player.y, e.x - player.x); nx = Math.cos(a); ny = Math.sin(a); }
     else if (b.bouclier) { nx = Math.cos(player.bashA); ny = Math.sin(player.bashA); }
     else { nx = Math.cos(player.attackA); ny = Math.sin(player.attackA); }
-    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" && !b.bouclier ? 0 : 1) * (final ? 1.6 : 1) * (b.fort ? 1.8 : 1) * (b.bouclier ? 2.2 : 1);
+    const lanceArrete = W.forme === "lance" && !b.round && !b.bouclier && e.ch.st === "dash";   // la lance arrête net une charge
+    if (lanceArrete) { e.ch.st = "stun"; e.ch.t = 60; e.stun = Math.max(e.stun, 60); floatText(e.x, e.y - e.r - 14, "Arrêté !", "#c8e8fa"); }
+    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" && !b.bouclier ? 0 : 1) * (final ? 1.6 : 1) * (b.fort ? 1.8 : 1) * (b.bouclier ? 2.2 : 1) * (eff === "resiste" ? 0.5 : 1) * (contre ? 1.6 : 1);
     if (b.bouclier) burst(e.x - nx * e.r * 0.5, e.y - ny * e.r * 0.5, "bouclier");
     if (b.bouclier && !e.def.boss) { e.stun = Math.max(e.stun, 55); if (e.ch.st === "dash" || e.ch.st === "windup") { e.ch.st = "idle"; e.ch.t = 60; } }
     e.hitT = 0; e.hitA = Math.atan2(ny, nx);                  // réaction au coup (drawEnemy)
     finAssaut(e);
     e.kb.x = nx * k; e.kb.y = ny * k;
-    floatText(e.x, e.y - e.r - 6, crit ? dmg + "!" : String(dmg), crit ? "#ffb347" : e.def.boss ? "#ffd27a" : "#fff4d6");
+    floatText(e.x, e.y - e.r - 6, crit ? dmg + "!" : String(dmg), eff === "resiste" ? "#b8bcc4" : crit || contre ? "#ffb347" : e.def.boss ? "#ffd27a" : "#fff4d6");
+    if (contre) floatText(e.x, e.y - e.r - 15, "Contre !", "#ffb347");
+    else if (eff === "faible") floatText(e.x, e.y - e.r - 15, "Efficace !", "#d8eca8");
+    else if (eff === "resiste") {
+      floatText(e.x, e.y - e.r - 15, "Ça glisse…", "#b8bcc4");
+      const f = e.def.faible && e.def.faible[0], aLa = f && armesRapides().some((id) => R.armes[id].forme === f);
+      aide("resiste:" + e.type, e.def.nom + " : ton " + NOMS_FORME[W.forme] + " glisse dessus. " +
+        (!f ? "Essaie une autre arme." : aLa ? "Change d'arme : touche " + ICONES[W.forme] + " près des boutons pour prendre ta " + NOMS_FORME[f] + "." : "Il faudrait une " + NOMS_FORME[f] + "…"));
+    }
+    Sons.jouer("touche", { dessin: e.dessin, forme: b.bouclier ? "marteau" : W.forme, fort: final || b.fort, glisse: eff === "resiste", efficace: eff === "faible", contre });
     sparks(e.x - nx * e.r * 0.6, e.y - ny * e.r * 0.6, Math.atan2(ny, nx));
-    hitStop = (W.forme === "marteau" ? 5 : W.forme === "hache" ? 3.5 : 2.2) + (final ? 2.5 : 0);
+    hitStop = (W.forme === "marteau" ? 5 : W.forme === "hache" ? 3.5 : 2.2) + (final ? 2.5 : 0) + (contre ? 4 : 0) - (eff === "resiste" ? 1.2 : 0);
     shake = Math.max(shake, (W.forme === "marteau" ? 4 : W.forme === "hache" ? 2.6 : 1.4) + (final ? 1.4 : 0));
     if (e.hp <= 0) killEnemy(e);
   }
@@ -2071,7 +2251,7 @@
     c.t -= dt;
     if (c.st === "idle") {
       if (dist > 1) moveEntity(e, (dx / dist) * e.speed * 0.55 * dt, (dy / dist) * e.speed * 0.55 * dt, e.r - 1, e.r - 1);
-      if (c.t <= 0 && dist < 130) { c.st = "windup"; c.t = 44; }
+      if (c.t <= 0 && dist < 130) { c.st = "windup"; c.t = 44; Sons.jouer("grogne", { boss: e.def.boss }); }
     } else if (c.st === "windup") {
       if (c.t > 16 && dist > 1) { c.vx = dx / dist; c.vy = dy / dist; }   // vise… puis se fige
       if (c.t <= 0) { c.st = "dash"; c.t = 36; }
@@ -2122,6 +2302,7 @@
       v *= dist > M.anneau + 24 || dist < M.anneau * 0.6 ? 1 : 0.7;
       if (ia.attente <= 0 && dist < M.lance && meuteCd <= 0 && jetons[e.dessin] < M.max && state === "play") {
         ia.mode = "prep"; ia.t = M.prep; jetons[e.dessin]++; meuteCd = 40;
+        Sons.jouer("grogne", { dessin: e.dessin });
       }
     } else if (ia.mode === "prep") {                          // se tasse en te fixant… (signal pour esquiver)
       ia.vx = ux; ia.vy = uy;
@@ -2182,10 +2363,11 @@
         if (ph[i].comportement) { e.comportement = ph[i].comportement; e.ch = { st: "idle", t: 50, vx: 0, vy: 0 }; }
         if (ph[i].vitesse) e.speed = ph[i].vitesse;
         if (ph[i].message) toast(ph[i].message);
-        shake = Math.max(shake, 5); burst(e.x, e.y, "rage");
+        shake = Math.max(shake, 5); burst(e.x, e.y, "rage"); Sons.jouer("rage");
       }
       if (e.flash > 0) e.flash -= dt;
       if (e.stun > 0) e.stun -= dt;
+      if (e.desequilibre > 0) e.desequilibre -= dt;
       e.wanderT -= dt;
       const dx = player.x - e.x, dy = player.y - e.y;
       const dist = Math.hypot(dx, dy) || 0.001;
@@ -2230,6 +2412,11 @@
       if (e.flash <= 0 && e.stun <= 0 && player.iframe <= 0 && player.dash <= 0 && dist < e.r + 5) {
         const before = player.hp;
         let coup = e.dmg + (e.ch.st === "dash" ? 0.5 : 0) + diff().coup;
+        // 🛡️ levé juste avant le choc, tourné vers la bête : parade
+        if (player.bash > BASH - PARADE) {
+          let da = Math.atan2(-dy, -dx) - player.bashA; da = Math.atan2(Math.sin(da), Math.cos(da));
+          if (Math.abs(da) < 1.8) { parer(e); continue; }
+        }
         if (Math.random() < Math.min(0.5, bonus("parade"))) {     // parade : le coup ne passe pas
           player.iframe = 30;
           player.kb.x = (-dx / dist) * 1.4; player.kb.y = (-dy / dist) * 1.4;
@@ -2245,6 +2432,7 @@
         lastHurt = time; regenT = 0;
         player.iframe = 50;
         hurtFx = 20;
+        Sons.jouer("aie");
         shake = Math.max(shake, 3);
         player.kb.x = (-dx / dist) * (e.ch.st === "dash" ? 4 : 1.8); player.kb.y = (-dy / dist) * (e.ch.st === "dash" ? 4 : 1.8);
         if (e.ch.st === "dash") { e.ch.st = "idle"; e.ch.t = 70; }
@@ -2274,6 +2462,7 @@
     e.chute = ca >= 0 ? 1 : -1;
     if (e.dessin === "loup" && (e.dir === "up" || e.dir === "down")) e.dir = ca >= 0 ? "left" : "right";
     burst(e.x, e.y, e.def.boss ? "bossmort" : e.dessin === "slime" ? "slimemort" : "mort");
+    Sons.jouer("mort", { boss: e.def.boss });
     world.kills[e.type] = (world.kills[e.type] || 0) + 1;
     if (e.def.unique) world.flags[e.def.unique] = true;
     for (const it of e.def.butin || []) pickups.push({ kind: "item", item: it, x: e.x, y: e.y, t: 0 });
@@ -2332,8 +2521,8 @@
       if (d < 34 && p.kind === "coin" && p.t > 16) { p.x += dx / d * 2.1 * dt; p.y += dy / d * 2.1 * dt; }
       if (d < 9 && (p.kind !== "coin" || p.t > 12)) {
         p.got = true;
-        if (p.kind === "coin") { player.gold += p.v || 1; fx.push({ kind: "glint", x: p.x, y: p.y, life: 10, max: 10 }); }
-        else if (p.kind === "heart") { player.hp = Math.min(player.maxHp, player.hp + 1); burst(player.x, player.y, "heal"); }
+        if (p.kind === "coin") { player.gold += p.v || 1; fx.push({ kind: "glint", x: p.x, y: p.y, life: 10, max: 10 }); Sons.jouer("piece"); }
+        else if (p.kind === "heart") { player.hp = Math.min(player.maxHp, player.hp + 1); burst(player.x, player.y, "heal"); Sons.jouer("coeur"); }
         else if (p.kind === "item") { giveItem(p.item); burst(p.x, p.y, "ramasse"); }
         updateHud();
         if (p.kind !== "item") save();
@@ -2684,6 +2873,18 @@
     ctx.save();
     if (P.chute) {                                  // il s'effondre sur le côté
       ctx.translate(x, y + 9); ctx.rotate(P.chuteS * P.chute * 1.42); ctx.translate(-x, -(y + 9));
+    }
+    if (player.roul > 0) {
+      // roulade : un tour complet sur le côté (de profil), ramassé et écrasé (de face / de dos)
+      const k = 1 - player.roul / ROUL, e = 1 - (1 - k) * (1 - k), rd = player.roulDir;
+      const cote = Math.abs(rd.x) > 0.4, haut = Math.sin(Math.PI * k);
+      const cx = x, cy = y - 1;                     // pivot au milieu du corps : il tourne sur lui-même
+      ctx.translate(cx, cy - haut * 2);
+      if (cote) ctx.rotate(e * Math.PI * 2 * Math.sign(rd.x));
+      // roulé en boule : le corps se tasse le long de sa hauteur (de profil), plonge et s'écrase (de face / de dos)
+      if (cote) ctx.scale(1 - haut * 0.08, 1 - haut * 0.4);
+      else ctx.scale(1 + haut * 0.16, 1 - haut * 0.45);
+      ctx.translate(-cx, -cy);
     }
     const pose = P.persos;
     pose.flash = hurtTint;
@@ -3471,6 +3672,7 @@
       case "tourbillon": ring("255,240,200", 38, 2.5, 16); ring("255,214,120", 24, 1.5, 12); puff(6, "190,170,130", 1.4, 4); break;
       case "elan": puff(5, "180,160,125", 0.9, 3.5); break;
       case "bouclier": ring("230,230,240", 14, 1.5, 10); stars(5, "#f4f0e0", 0.4); break;
+      case "parade": ring("255,236,170", 30, 2.5, 16); ring("255,255,255", 18, 1.6, 12); stars(10, "#ffe08a", 0.9); break;
       case "poussiere1": puff(1, "180,160,125", 0.4, 3); break;
       case "feuilles":
         for (let i = 0; i < 30; i++) { const a = R2() * 6.28, v = 0.5 + R2() * 2; fx.push({ kind: "leaf", x: x + (R2() - 0.5) * 10, y: y - 8 + (R2() - 0.5) * 14, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.5, rot: R2() * 6, vr: (R2() - 0.5) * 0.3, life: 90 + R2() * 60, max: 150, c: ["#4a3a22", "#6a5a2a", "#3a2e1e", "#7a6a3a"][i % 4] }); }
@@ -3919,6 +4121,7 @@
       skill() { input.skill = true; },
       face(d) { player.dir = d; if (player.an) { player.an.dir = d; player.an.faceA = Chevalier.ANG[d] || player.an.faceA; } },
       teleport(id, tx, ty) { enterMap(id, tx, ty); },
+      set flickMs(v) { FLICK_MS = v; },
       skip() { // termine le script en cours (choix : prend le 1er)
         let guard = 0;
         while (scr && guard++ < 400) {

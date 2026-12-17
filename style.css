@@ -491,6 +491,27 @@ html, body {
 }
 #btn-c.cooling .ci { opacity: .55; }
 
+/* ✋/🛡️ et, à sa gauche, le bouton rapide d'arme */
+#abtns .brow { display: flex; align-items: center; gap: 12px; }
+#game.lefty #abtns .brow { flex-direction: row-reverse; }
+#btn-w { width: 46px; height: 46px; font-size: 19px; }
+#btn-w .wi { display: block; transition: transform .25s cubic-bezier(.3,1.6,.5,1); }
+#btn-w:active .wi { transform: rotate(-25deg) scale(.9); }
+
+/* jauge de charge : un anneau doré se remplit autour de ⚔️, puis pulse une fois prêt */
+#btn-a::before {
+  content: ""; position: absolute; inset: -6px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(#ffd27a var(--ch, 0deg), rgba(255,210,122,.14) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4.5px));
+  opacity: 0; transition: opacity .12s;
+}
+#btn-a.charge::before { opacity: 1; }
+#btn-a.pret { border-color: #ffd27a; box-shadow: 0 0 14px 2px rgba(255,200,90,.55); }
+#btn-a.pret::before { animation: chargePret .45s ease-in-out infinite alternate; }
+@keyframes chargePret { from { filter: brightness(1); } to { filter: brightness(1.6) drop-shadow(0 0 4px #ffe08a); } }
+@media (prefers-reduced-motion: reduce) { #btn-a.pret::before { animation: none; } }
+
 /* dialogue : narration + choix */
 #dialogue.narration #dlg-name { display: none; }
 #dialogue.narration #dlg-text { font-style: italic; color: #4a3820; }
@@ -912,8 +933,9 @@ html, body {
 }
 .best:last-child { border-bottom: 0; }
 .best b { font-size: 14px; }
-.best > span:not(.bar):not(.bn) { font-size: 12px; color: #e2cfa4; text-align: right; }
+.best > span:not(.bar):not(.bn):not(.bf) { font-size: 12px; color: #e2cfa4; text-align: right; }
 .best .bn { grid-column: 1 / -1; font-size: 11.5px; color: #a8916b; }
+.best > span.bf { grid-column: 1 / -1; text-align: left; font-size: 11.5px; color: #cfe0a4; }
 .best .bar {
   grid-column: 1 / -1; display: block; height: 5px; border-radius: 3px; overflow: hidden;
   background: rgba(0,0,0,.35); margin-top: 3px;

@@ -266,6 +266,13 @@ Ouvrir `http://localhost:8000/#debug`, puis dans la console : `__game.teleport("
 - **Élites** : 12 % des ennemis ordinaires (halo doré, couronne, plus de pv/dégâts/butin).
   `elite: false` dans l'ennemi pour l'interdire ; jamais pour les boss.
 - **Bestiaire** (journal) : 10 / 25 / 50 ennemis d'un même type → XP, puis +1 dégât contre eux.
+- **Points faibles** : dans l'ennemi, `faible: ["hache"]` (×1,6, « Efficace ! »), `resiste: ["epee"]`
+  (×0,6, « Ça glisse… » + un conseil la 1re fois), `agile: true` (esquive une fois sur deux la hache et
+  le marteau). Formes : `epee hache lance marteau`. La lance arrête net une charge. Affiché au bestiaire.
+- **Combat** : roulade (glisser vite le pouce, touche C), parade (🛡️ juste avant le choc → ennemi
+  sonné, prochain coup = « Contre ! » ×2), bouton rapide d'arme (touche X), jauge de charge sur ⚔️.
+- **Sons et musique** : tout est généré dans `js/sons.js` (aucun fichier). `Sons.jouer("nom")` ;
+  musique calme / combat / boss choisie toute seule. Réglages Bruitages / Musique dans le journal.
 - **Feux de camp** : caractère `*` sur la carte. Se reposer = cœurs remplis, partie sauvegardée,
   ennemis de la carte qui reviennent, et on s'y relève après une chute.
 - **Récupération hors combat** : ½ cœur toutes les 10 s (3 s vers le niveau 19), ×2 avec Second vent.

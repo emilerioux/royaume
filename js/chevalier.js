@@ -285,6 +285,11 @@
       const k = 1 - p.spin / 24;
       arm = { main: [5.4 * Math.cos(k * TAU * 1.1), 5.4 * Math.sin(k * TAU * 1.1), -2], tb: k * TAU * 1.1, eb: -0.05 };
       aCoup = aVue; bob = 0.8; eng = 1;
+    } else if (p.roul > 0) {
+      // roulade : roulé en boule, genoux remontés, bras serrés contre le corps
+      lean = 2.4; bob = 2.2;
+      arm = { main: [1.2, 1.2, -3.6], tb: Math.PI * 0.75, eb: -0.6 };
+      pd = pied3({ x: 1.6, lift: 2.6 }, -1); pg = pied3({ x: 2.4, lift: 2.2 }, 1);
     } else if (p.dash > 0) {
       // ruée : penché à fond, épée tenue en arrière, grande foulée figée
       lean = 2.6; bob = 0.6;
@@ -321,6 +326,7 @@
       } else libre = [lerp(libre[0], -2.2, eng), lerp(libre[1], -2.6, eng), lerp(libre[2], -4, eng)];   // contrepoids
     }
     if (bouclier > 0) libre = [lerp(libre[0], 5.2, bouclier), lerp(libre[1], -1.1, bouclier), lerp(libre[2], -3.4, bouclier)];
+    if (p.roul > 0) libre = [2.2, 1.6, -3.4];
     if (charge > 0) libre = [lerp(libre[0], 2.2, charge), lerp(libre[1], -2.8, charge), lerp(libre[2], -4.2, charge)];   // bras gauche tendu devant, pour viser
     if (repos.repos > 0 && eng === 0 && !(p.spin > 0) && !(p.dash > 0)) {
       // épée plantée : main gauche posée sur le pommeau, à côté de la droite
