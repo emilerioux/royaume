@@ -781,7 +781,7 @@
     const peindre = d === "loup" ? loup : d === "brute" ? (g) => brute(g, e, o) : (g) => slime(g, e, o);
     m.impact = null;
     const px = x + lx, py = y + ly + PIEDS[d];
-    const top = rendu(ctx, px, py, o.dpr, { hit: o.hit, epais: d === "brute" ? 0.5 : 0.45 }, peindre);
+    const top = rendu(ctx, px, py, o.dpr, { hit: o.hit, alpha: o.alpha, epais: d === "brute" ? 0.5 : 0.45 }, peindre);
     // yeux qui luisent quand il te voit
     if (m.oeil && o.menace && e.dir !== "up") {
       const ox = m.oeil[0] * (s || 1);

@@ -241,6 +241,7 @@
       arme: "bois", armes: { bois: 0 }, comps: [], comp: null, cd: 0, bag: [],
       iframe: 0, attack: 0, spin: 0, dash: 0, kb: { x: 0, y: 0 }, moving: false,
       points: 0, talents: {}, rempartUse: false,
+      an: Chevalier.etat(), step: 0, attackA: Math.PI / 2, atkBuf: 0, atkFin: -99,   // animation (js/chevalier.js)
     });
     lvlQueue.length = 0; lastHurt = -1e9; regenT = 0; comboN = 0;
   }
@@ -310,6 +311,7 @@
     player.y = Math.max(TILE, Math.min((map.h - 1.5) * TILE, ty * TILE + TILE / 2));
     player.kb.x = player.kb.y = 0;
     player.attack = 0; player.spin = 0; player.dash = 0;
+    if (player.an) { player.an.dir = player.dir; player.an.faceA = Chevalier.ANG[player.dir] || Math.PI / 2; player.an.trail.length = 0; player.an.mortT = -1; player.an.hurtT = 99; }
     footDust.length = 0;
     fx.length = 0;
     enemies = [];
@@ -1472,6 +1474,15 @@
     else enterMap("village", MAPS.village.spawn.x, MAPS.village.spawn.y);
     startPlay();
   }));
+  // chute du chevalier (js/chevalier.js) avant l'écran « Tu es tombé »
+  function mourir(dx) {
+    state = "mort";
+    player.attack = 0; player.spin = 0; player.dash = 0; player.atkBuf = 0;
+    player.an.mortT = 0; player.an.mortS = dx > 0 ? -1 : 1;
+    player.an.vx = player.an.vy = 0;
+    player.iframe = 999;                     // plus aucun coup pendant la chute
+    hitStop = 8; shake = Math.max(shake, 5);
+  }
   function gameOver() {
     state = "over";
     dlgEl.hidden = true; menuEl.hidden = true; shopEl.hidden = true; bossEl.hidden = true;
@@ -1512,8 +1523,9 @@
     const mag = cl / R;
     if (mag < 0.12) { input.mx = 0; input.my = 0; }          // zone morte réduite
     else {
-      const tier = mag < 0.62 ? 0.58 : 1;                    // marche / course, deux paliers
-      input.mx = nx * tier; input.my = ny * tier;
+      // analogique : un peu poussé = il marche, aux trois quarts et plus = il court
+      const k = Math.min(1, (mag - 0.12) / 0.62);
+      input.mx = nx * k; input.my = ny * k;
     }
   }
   function stickEnd() {
@@ -1624,10 +1636,22 @@
       updateScript(dt);
       updateCamera(false, dt);
       input.attack = input.interact = input.skill = false; atkHeld = false;
+      if (player.an) { player.an.vx = player.an.vy = 0; player.attack = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
       return;
     }
-    if (state !== "play") { input.attack = input.interact = input.skill = false; atkHeld = false; return; }
     if (hitStop > 0) { hitStop -= dt; return; }   // micro-arrêt à l'impact : les coups ont du poids
+    if (state === "mort") {                          // il tombe, puis l'écran de fin
+      Chevalier.animer(player.an, 0, 0, dt, { occupe: true });
+      updateEnemies(dt);
+      if (player.an.mortT > 80) gameOver();
+      return;
+    }
+    if (state !== "play") {
+      input.attack = input.interact = input.skill = false; atkHeld = false;
+      // hors jeu (dialogue, menu…) : le chevalier s'arrête en douceur, les pieds se reposent
+      if (player.an && state !== "title") { player.an.vx = player.an.vy = 0; player.attack = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
+      return;
+    }
     keyboardMove();
 
     // événements scénarisés (contenu/histoire.js)
@@ -1640,64 +1664,82 @@
     if (player.cd > 0) player.cd = Math.max(0, player.cd - dt);
     if (input.skill) { input.skill = false; useSkill(); }
 
-    // attaque (le bouton maintenu enchaîne les coups à la cadence de l'arme)
+    // attaque : combo de 3 coups (js/chevalier.js) ; le bouton maintenu enchaîne les coups
     const W = curWeapon();
+    const an = player.an;
     if (atkHeld) input.attack = true;
-    if (input.attack && player.attack <= 0 && player.spin <= 0 && player.dash <= 0) {
-      const ax = input.mx, ay = input.my;
-      if (ax * ax + ay * ay > 0.04) {
-        player.attackDir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? "right" : "left") : (ay > 0 ? "down" : "up");
-        player.dir = player.attackDir;
-      } else {
-        player.attackDir = player.dir;
-      }
-      player.atkLen = Math.max(4, Math.round(W.cadence * (1 + bonus("cadence"))));
-      player.attack = player.atkLen;
-      player.swing++;
-      player.smashed = false;
-    }
+    if (input.attack) player.atkBuf = 10;               // appui retenu un instant : l'enchaînement ne rate pas
     input.attack = false;
+    if (player.atkBuf > 0) player.atkBuf -= dt;
+    {
+      const G0 = player.attack > 0 ? Chevalier.geste(W.forme, player.step) : null;
+      const p0 = player.attack > 0 ? 1 - player.attack / player.atkLen : 1;
+      const libre = player.spin <= 0 && player.dash <= 0 && an.mortT < 0 &&
+        (player.attack <= 0 || p0 >= G0.cles[G0.cles.length - 1].t);   // on peut enchaîner dès l'accompagnement fini
+      if (player.atkBuf > 0 && libre) {
+        player.atkBuf = 0;
+        const suite = player.attack > 0 || time - player.atkFin < 16;
+        const step = suite && player.step > 0 && player.step < 3 ? player.step + 1 : 1;
+        let a = an.faceA;
+        if (input.mx * input.mx + input.my * input.my > 0.04) a = Math.atan2(input.my, input.mx);
+        a = viserEnnemi(a);
+        Chevalier.nouveauCoup(player, W.forme, time);
+        player.step = step;
+        player.attackA = a;
+        player.attackDir = Chevalier.vueDe(a, null);
+        player.atkLen = Math.max(6, Chevalier.duree(W.cadence * (1 + bonus("cadence")), step));
+        player.attack = player.atkLen;
+        player.swing++;
+        player.smashed = false; player.fente = false;
+      }
+    }
     if (player.attack > 0) {
       player.attack = Math.max(0, player.attack - dt);
-      // le marteau frappe le sol : secousse + onde de poussière au moment de l'impact
-      if (W.forme === "marteau" && !player.smashed && 1 - player.attack / player.atkLen > 0.55) {
-        player.smashed = true; shake = Math.max(shake, 4);
-        const d = DIRV[player.attackDir];
-        burst(player.x + d.x * 15, player.y + d.y * 15 + 3, "impact");
+      const G = Chevalier.geste(W.forme, player.step), p = 1 - player.attack / player.atkLen;
+      const ux = Math.cos(player.attackA), uy = Math.sin(player.attackA);
+      // la fente : un pas en avant au moment où le coup part
+      if (!player.fente && p >= G.cles[0].t) { player.fente = true; Chevalier.pousser(an, ux * G.fente * 0.6, uy * G.fente * 0.6); }
+      // coup par-dessus la tête (hache, marteau) : la lame frappe le sol
+      if (G.impact && !player.smashed && p > G.impact) {
+        player.smashed = true; shake = Math.max(shake, W.forme === "marteau" ? 5 : 3);
+        burst(player.x + ux * 15, player.y + uy * 15 + 3, "impact");
       }
+      if (player.attack <= 0) player.atkFin = time;
     }
     if (player.spin > 0) {
       player.spin = Math.max(0, player.spin - dt);
       player.dir = ["down", "left", "up", "right"][(((24 - player.spin) / 3) | 0) % 4];
     }
 
-    // déplacement joueur
-    const sp = 1.15 * (1 + bonus("vitesse"));
-    let mvx = input.mx, mvy = input.my;
-    const busy = (player.attack > 0 && 1 - player.attack / player.atkLen < 0.2) || player.dash > 0;
-    player.moving = (mvx * mvx + mvy * mvy) > 0.02 && !busy;
-    if (player.moving) {
-      if (player.spin <= 0) {
-        if (Math.abs(mvx) > Math.abs(mvy)) player.dir = mvx > 0 ? "right" : "left";
-        else player.dir = mvy > 0 ? "down" : "up";
-      }
-      player.anim += dt * (0.1 + 0.09 * Math.min(1, Math.hypot(mvx, mvy)));
+    // déplacement : élan, marche / course, demi-tour (js/chevalier.js)
+    const mvx = input.mx, mvy = input.my;
+    const enCoup = player.attack > 0;
+    const vo = Chevalier.deplacer(an, mvx, mvy, { vitesse: 1 + bonus("vitesse"), lent: enCoup ? 0.3 : 1, bloque: player.dash > 0 || an.mortT >= 0 }, dt);
+    const x0 = player.x, y0 = player.y;
+    if (player.dash > 0) {
+      player.dash = Math.max(0, player.dash - dt);
+      moveEntity(player, player.dashDir.x * 3.4 * dt, player.dashDir.y * 3.4 * dt, 5, 4);
+      an.faceA = Math.atan2(player.dashDir.y, player.dashDir.x);
+      an.vx = player.dashDir.x * 1.2; an.vy = player.dashDir.y * 1.2;     // sort de la ruée avec de l'élan
+      if (((time | 0) & 1) === 0) fx.push({ kind: "ghost", x: player.x, y: player.y, dir: player.dir, life: 12, max: 12 });
+    } else {
+      moveEntity(player, vo.dx, vo.dy, 5, 4);
+      Chevalier.bloquer(an, player.x - x0, player.y - y0, vo.dx, vo.dy, dt);
     }
-    player.gait += ((player.moving ? 1 : 0) - player.gait) * Math.min(1, 0.28 * dt);
-    if (!player.moving && player.gait < 0.02) { player.gait = 0; player.anim = 0; }
+    const rdx = player.x - x0, rdy = player.y - y0;
     if (Math.abs(player.kb.x) > 0.1 || Math.abs(player.kb.y) > 0.1) {
       moveEntity(player, player.kb.x * dt, player.kb.y * dt, 5, 4);
       const decay = Math.pow(0.8, dt);
       player.kb.x *= decay; player.kb.y *= decay;
     }
-    if (player.dash > 0) {
-      player.dash = Math.max(0, player.dash - dt);
-      moveEntity(player, player.dashDir.x * 3.4 * dt, player.dashDir.y * 3.4 * dt, 5, 4);
-      if (((time | 0) & 1) === 0) fx.push({ kind: "ghost", x: player.x, y: player.y, dir: player.dir, life: 12, max: 12 });
-    } else if (player.moving) {
-      const slow = player.attack > 0 ? 0.55 : 1;
-      moveEntity(player, mvx * sp * slow * dt, mvy * sp * slow * dt, 5, 4);
-    }
+    Chevalier.animer(an, rdx, rdy, dt, {
+      viser: enCoup ? player.attackA : null,
+      occupe: enCoup || player.spin > 0 || player.dash > 0,
+      pousse: mvx * mvx + mvy * mvy > 0.02,
+    });
+    if (player.spin > 0) an.dir = player.dir;
+    else player.dir = an.dir;
+    player.moving = an.gait > 0.5;
     if (player.iframe > 0) player.iframe = Math.max(0, player.iframe - dt);
 
     // transitions de carte : volet iris qui se ferme puis se rouvre
@@ -1773,17 +1815,34 @@
   }
 
   // ---------------------------------------------------------------- ennemis
+  // visée assistée : un ennemi proche, à peu près devant, attire le coup (pratique au doigt)
+  function viserEnnemi(a) {
+    let best = null, bs = 1e9;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const dx = e.x - player.x, dy = e.y - player.y, d = Math.hypot(dx, dy);
+      if (d > 30 + e.r) continue;
+      let da = Math.atan2(dy, dx) - a;
+      da = Math.atan2(Math.sin(da), Math.cos(da));
+      if (Math.abs(da) > 0.95) continue;
+      const sc = d + Math.abs(da) * 18;
+      if (sc < bs) { bs = sc; best = a + da; }
+    }
+    return best == null ? a : best;
+  }
   function attackBoxes() {
     const boxes = [];
     const W = curWeapon();
     if (player.attack > 0) {
       const p = 1 - player.attack / player.atkLen;
-      const active = W.forme === "marteau" ? (p > 0.5 && p < 0.78) : (p > 0.15 && p < 0.85);
-      if (active) {
-        const d = DIRV[player.attackDir];
-        if (W.forme === "lance") {
+      // la zone ne touche que pendant la frappe du geste (js/chevalier.js), dans la direction exacte du coup
+      if (Chevalier.actif(W.forme, player.step, p)) {
+        const d = { x: Math.cos(player.attackA), y: Math.sin(player.attackA) };
+        const G = Chevalier.geste(W.forme, player.step);
+        if (W.forme === "lance" || G === Chevalier.geste("epee", 3)) {
+          const loin = W.forme === "lance" ? 24 : 20;
           boxes.push({ x: player.x + d.x * 10, y: player.y + d.y * 10, r: W.portee });
-          boxes.push({ x: player.x + d.x * 24, y: player.y + d.y * 24, r: W.portee });
+          boxes.push({ x: player.x + d.x * loin, y: player.y + d.y * loin, r: W.forme === "lance" ? W.portee : W.portee * 0.7 });
         } else {
           const off = W.forme === "marteau" ? 14 : 11;
           boxes.push({ x: player.x + d.x * off, y: player.y + d.y * off, r: W.portee });
@@ -1799,6 +1858,8 @@
     const W = curWeapon();
     let dmg = weaponDmg();
     if (b.round) { const c = R.competences[player.comp]; dmg = Math.max(1, dmg + ((c && c.degats) || 0) - 1); }
+    const final = !b.round && player.step === 3;            // 3e coup du combo : plus fort, repousse plus loin
+    if (final) dmg = Math.ceil(dmg * 1.5);
     dmg += bonusBestiaire(e.type);
     const crit = Math.random() < bonus("crit");
     if (crit) dmg *= 2;
@@ -1807,13 +1868,15 @@
     e.flash = 10;
     let nx, ny;
     if (b.round) { const a = Math.atan2(e.y - player.y, e.x - player.x); nx = Math.cos(a); ny = Math.sin(a); }
-    else { const d = DIRV[player.attackDir]; nx = d.x; ny = d.y; }
-    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" ? 0 : 1);
+    else { nx = Math.cos(player.attackA); ny = Math.sin(player.attackA); }
+    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" ? 0 : 1) * (final ? 1.6 : 1);
+    e.hitT = 0; e.hitA = Math.atan2(ny, nx);                  // réaction au coup (drawEnemy)
+    finAssaut(e);
     e.kb.x = nx * k; e.kb.y = ny * k;
     floatText(e.x, e.y - e.r - 6, crit ? dmg + "!" : String(dmg), crit ? "#ffb347" : e.def.boss ? "#ffd27a" : "#fff4d6");
     sparks(e.x - nx * e.r * 0.6, e.y - ny * e.r * 0.6, Math.atan2(ny, nx));
-    hitStop = W.forme === "marteau" ? 5 : W.forme === "hache" ? 3.5 : 2.2;
-    shake = Math.max(shake, W.forme === "marteau" ? 4 : W.forme === "hache" ? 2.6 : 1.4);
+    hitStop = (W.forme === "marteau" ? 5 : W.forme === "hache" ? 3.5 : 2.2) + (final ? 2.5 : 0);
+    shake = Math.max(shake, (W.forme === "marteau" ? 4 : W.forme === "hache" ? 2.6 : 1.4) + (final ? 1.4 : 0));
     if (e.hp <= 0) killEnemy(e);
   }
 
@@ -1842,10 +1905,90 @@
     if (c.st !== "dash") e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up");
   }
 
+  // ---- meute : les bêtes rôdent en cercle autour du chevalier et attaquent chacune leur tour.
+  // rode → (jeton libre) prep (se tasse, vise) → assaut (bondit) → recul (s'éloigne en te fixant) → rode
+  const MEUTE = {
+    // anneau : distance où elles rôdent ; lance : distance max pour bondir ; prep ≈ 40 % du geste dessiné (js/ennemis.js)
+    slime: { anneau: 30, lance: 34, assaut: 3, prep: 20, duree: 34, max: 2 },
+    loup: { anneau: 40, lance: 54, assaut: 2.1, prep: 17, duree: 40, max: 1 },
+  };
+  let meuteCd = 0;
+  const enMeute = (e) => !e.def.boss && e.comportement !== "charge" && MEUTE[e.dessin];
+  const faceVers = (e, dx, dy) => { e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"); };
+  // le slime avance par petits bonds : la vitesse pulse au lieu d'être constante
+  function pas(e, dt) {
+    if (e.dessin !== "slime") return 1;
+    e.hopPh = (e.hopPh || Math.random() * 6) + dt * 0.11;
+    return Math.max(0, Math.sin(e.hopPh)) * 1.9;
+  }
+  function meuteAI(e, M, dx, dy, dist, dt, jetons) {
+    const ia = e.ia || (e.ia = { mode: "rode", t: 0, attente: 20 + Math.random() * 60, cote: Math.random() < 0.5 ? -1 : 1, vx: 0, vy: 0 });
+    const ux = dx / dist, uy = dy / dist;                    // vers le joueur
+    ia.t -= dt;
+    let vx = 0, vy = 0, v = e.speed;
+    if (ia.mode === "rode") {
+      ia.attente -= dt;
+      if (ia.t <= 0) { ia.t = 70 + Math.random() * 90; if (Math.random() < 0.35) ia.cote *= -1; }
+      // rapproche / éloigne jusqu'à l'anneau, et tourne autour
+      const ecart = Math.max(-1, Math.min(1, (dist - M.anneau) / 14));
+      const tour = 0.75 * Math.max(0, 1 - Math.abs(dist - M.anneau) / 40);
+      vx = ux * ecart - uy * ia.cote * tour; vy = uy * ecart + ux * ia.cote * tour;
+      const n = Math.hypot(vx, vy); if (n > 1) { vx /= n; vy /= n; }
+      v *= dist > M.anneau + 24 || dist < M.anneau * 0.6 ? 1 : 0.7;
+      if (ia.attente <= 0 && dist < M.lance && meuteCd <= 0 && jetons[e.dessin] < M.max && state === "play") {
+        ia.mode = "prep"; ia.t = M.prep; jetons[e.dessin]++; meuteCd = 40;
+      }
+    } else if (ia.mode === "prep") {                          // se tasse en te fixant… (signal pour esquiver)
+      ia.vx = ux; ia.vy = uy;
+      vx = -ux * 0.25; vy = -uy * 0.25;
+      if (e._anim && e._anim.atk <= 0) e._anim.cd = 0;        // le dessin de l'attaque part maintenant (drawEnemy)
+      if (ia.t <= 0) { ia.mode = "assaut"; ia.t = M.duree; }
+    } else if (ia.mode === "assaut") {                         // …puis bondit, en corrigeant à peine sa visée
+      ia.vx += (ux - ia.vx) * 0.04 * dt; ia.vy += (uy - ia.vy) * 0.04 * dt;
+      const n = Math.hypot(ia.vx, ia.vy) || 1;
+      vx = ia.vx / n; vy = ia.vy / n; v *= M.assaut;
+      if (ia.t <= 0) { ia.mode = "recul"; ia.t = 60; }
+    } else {                                                  // recul : s'éloigne à reculons
+      vx = -ux; vy = -uy; v *= 0.95;
+      if (ia.t <= 0 || dist > M.anneau - 4) { ia.mode = "rode"; ia.attente = 50 + Math.random() * 80; ia.t = 0; }
+    }
+    if (ia.mode !== "assaut") v *= pas(e, dt);
+    moveEntity(e, vx * v * dt, vy * v * dt, e.r - 1, e.r - 1);
+    faceVers(e, dx, dy);
+  }
+  // écarte les bêtes trop proches les unes des autres (une meute, pas un tas)
+  function separer(dt) {
+    for (let i = 0; i < enemies.length; i++) {
+      const a = enemies[i]; if (a.dead) continue;
+      for (let j = i + 1; j < enemies.length; j++) {
+        const b = enemies[j]; if (b.dead) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01, min = a.r + b.r + 3;
+        if (d >= min) continue;
+        const p = Math.min(1.2, (min - d) * 0.25) * dt, nx = dx / d, ny = dy / d;
+        const wa = a.def.boss ? 0.15 : 1, wb = b.def.boss ? 0.15 : 1;
+        moveEntity(a, -nx * p * wa, -ny * p * wa, a.r - 1, a.r - 1);
+        moveEntity(b, nx * p * wb, ny * p * wb, b.r - 1, b.r - 1);
+      }
+    }
+  }
+  function finAssaut(e) { if (e.ia && (e.ia.mode === "assaut" || e.ia.mode === "prep")) { e.ia.mode = "recul"; e.ia.t = 60; } }
+
   function updateEnemies(dt) {
     const boxes = attackBoxes();
+    if (meuteCd > 0) meuteCd -= dt;
+    const jetons = { slime: 0, loup: 0 };
+    for (const e of enemies) if (!e.dead && e.ia && (e.ia.mode === "prep" || e.ia.mode === "assaut")) jetons[e.dessin]++;
+    separer(dt);
     for (const e of enemies) {
-      if (e.dead) continue;
+      if (e.dead) {                                        // le corps glisse encore sous le coup, puis l'animation de mort
+        e.mortT = (e.mortT || 0) + dt;
+        if (Math.abs(e.kb.x) + Math.abs(e.kb.y) > 0.05) {
+          moveEntity(e, e.kb.x * dt, e.kb.y * dt, e.r - 1, e.r - 1);
+          const dk = Math.pow(0.8, dt); e.kb.x *= dk; e.kb.y *= dk;
+        }
+        continue;
+      }
+      if (e.hitT !== undefined) e.hitT += dt;
       // phases de boss
       const ph = e.def.phases || [];
       for (let i = e.phase + 1; i < ph.length; i++) {
@@ -1869,9 +2012,12 @@
         // sonné : ne bouge pas
       } else if (e.comportement === "charge" && dist < e.aggro) {
         chargeAI(e, dx, dy, dist, dt);
+      } else if (enMeute(e) && (dist < e.aggro || (e.ia && dist < e.aggro * 1.6))) {
+        meuteAI(e, MEUTE[e.dessin], dx, dy, dist, dt, jetons);
       } else {
         let vx = 0, vy = 0;
-        if (dist < e.aggro) { vx = dx / dist; vy = dy / dist; e.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "right" : "left") : (dy > 0 ? "down" : "up"); }
+        if (e.ia) e.ia = null;                                // perdu de vue : la meute se défait
+        if (dist < e.aggro) { vx = dx / dist; vy = dy / dist; faceVers(e, dx, dy); }
         else {
           if (e.wanderT <= 0) {
             e.wanderT = 40 + Math.random() * 60;
@@ -1879,8 +2025,10 @@
             e.wander = Math.random() < 0.4 ? { x: 0, y: 0 } : { x: Math.cos(a), y: Math.sin(a) };
           }
           vx = e.wander.x; vy = e.wander.y;
+          if (vx || vy) faceVers(e, vx, vy);
         }
-        moveEntity(e, vx * e.speed * dt, vy * e.speed * dt, e.r - 1, e.r - 1);
+        const k = e.speed * pas(e, dt) * (dist < e.aggro ? 1 : 0.6);
+        moveEntity(e, vx * k * dt, vy * k * dt, e.r - 1, e.r - 1);
       }
       // sur la carte continue, les bêtes ne remontent pas dans le village
       const nLim = (map.forestY || 0) * TILE;
@@ -1903,16 +2051,19 @@
           floatText(player.x, player.y - 22, "Paré !", "#cfe4ff");
           sparks((player.x + e.x) / 2, (player.y + e.y) / 2, Math.atan2(dy, dx));
           if (e.ch.st === "dash") { e.ch.st = "idle"; e.ch.t = 70; }
+          finAssaut(e);
           continue;
         }
         if (coup >= 1.5 && aSpecial("peauDure")) coup -= 0.5;
         player.hp -= coup;
+        player.an.hurtT = 0; player.attack = 0; player.atkBuf = 0;    // le coup reçu interrompt le geste
         lastHurt = time; regenT = 0;
         player.iframe = 50;
         hurtFx = 20;
         shake = Math.max(shake, 3);
         player.kb.x = (-dx / dist) * (e.ch.st === "dash" ? 4 : 1.8); player.kb.y = (-dy / dist) * (e.ch.st === "dash" ? 4 : 1.8);
         if (e.ch.st === "dash") { e.ch.st = "idle"; e.ch.t = 70; }
+        finAssaut(e);
         updateHud();
         if (player.hp <= 0 && aSpecial("rempart") && !player.rempartUse) {   // dernier rempart
           player.hp = 0.5; player.rempartUse = true; player.iframe = 90;
@@ -1923,15 +2074,20 @@
           const hh = heartsEl.children[c];
           if (hh) { hh.classList.remove("hit"); void hh.offsetWidth; hh.classList.add("hit"); }
         }
-        if (player.hp <= 0) { player.hp = 0; updateHud(); gameOver(); return; }
+        if (player.hp <= 0) { player.hp = 0; updateHud(); mourir(dx); return; }
       }
     }
-    enemies = enemies.filter((e) => !e.dead || e.deadT-- > 0);
+    enemies = enemies.filter((e) => !e.dead || e.mortT < e.deadT);
   }
 
   function killEnemy(e) {
     if (e.dead) return;
-    e.dead = true; e.deadT = 10;
+    e.dead = true; e.mortT = 0; e.deadT = e.def.boss ? 90 : 48;     // le corps reste le temps de l'animation (drawEnemyMort)
+    if (e.ia) e.ia = null;
+    // il tombe loin du coup ; le loup vu de face/dos se tourne de profil pour que sa chute se lise
+    const ca = Math.cos(e.hitA || 0);
+    e.chute = ca >= 0 ? 1 : -1;
+    if (e.dessin === "loup" && (e.dir === "up" || e.dir === "down")) e.dir = ca >= 0 ? "left" : "right";
     burst(e.x, e.y, e.def.boss ? "bossmort" : e.dessin === "slime" ? "slimemort" : "mort");
     world.kills[e.type] = (world.kills[e.type] || 0) + 1;
     if (e.def.unique) world.flags[e.def.unique] = true;
@@ -2300,139 +2456,79 @@
   let lastStepSign = 0;
 
   function drawKnight() {
+    const an = player.an;
+    // une scène a tourné le chevalier (S.tourner, __game.face…) : la pose suit
+    if (player.dir !== an.dir && an.mortT < 0) { an.dir = player.dir; an.faceA = Chevalier.ANG[player.dir]; }
     // éclair rouge quand on encaisse : 2 pulses, le chevalier reste visible
     const ifr = player.iframe;
-    const hurtTint = (ifr > 44 || (ifr <= 39 && ifr > 34));
+    const hurtTint = an.mortT < 0 && ifr < 100 && (ifr > 44 || (ifr <= 39 && ifr > 34));
+    const W = curWeapon();
+    const P = Chevalier.pose(player, W.forme, time);
+    const x = px(player.x), y = py(player.y);
 
-    const d = player.dir;
-    const g = player.gait;                                  // 0..1 (marche enclenchée)
-    const idle = g < 0.12;
-    const wc = player.anim * 1.25;                          // phase de foulée
-    const swing = Math.sin(wc) * g;                         // -1..1 * gait
-    const bounce = Math.abs(Math.sin(wc)) * g;              // 0..1 (2 rebonds/cycle)
-    const breathe = (idle && player.attack <= 0) ? Math.sin(time * 0.06) : 0;
-    const atk = player.attack;
-    const dv = DIRV[player.attackDir];
+    castShadow(player.x, player.y + 5, 9 + P.chute * 4, 4);
 
-    // coup d'épée : préparation (recul, courte) -> frappe -> suivi
-    let atkP = 0, lunge = 0;
-    if (atk > 0) {
-      atkP = 1 - atk / player.atkLen;
-      lunge = atkP < 0.12 ? -atkP * 4
-        : atkP < 0.6 ? -0.5 + (atkP - 0.12) / 0.48 * 5
-        : 4.5 - (atkP - 0.6) / 0.4 * 3;
-    }
-
-    const x = px(player.x) + (atk > 0 ? dv.x * lunge * 0.6 : 0);
-    const y = py(player.y) + (atk > 0 ? dv.y * lunge * 0.6 : 0);
-
-    castShadow(player.x, player.y + 5, 9, 4);
-
-    // ---- poussière sous les pieds (un souffle par pas)
-    if (g > 0.35 && state === "play") {
-      const sign = swing >= 0 ? 1 : -1;
-      if (sign !== lastStepSign) {
-        lastStepSign = sign;
+    // ---- poussière : un petit nuage à chaque pied qui se pose
+    const pied = an.phase < 0.5 ? 0 : 1;
+    if (pied !== lastStepSign) {
+      lastStepSign = pied;
+      if (an.gait > 0.4 && state === "play") {
         const tx = Math.floor(player.x / TILE), ty = Math.floor(player.y / TILE);
         const dirt = map.g[ty] && (map.g[ty][tx] === "=" || map.g[ty][tx] === "x");
-        footDust.push({ wx: player.x - 2 + Math.random() * 4, wy: player.y + 5, t: 0, life: 20, dirt: !!dirt });
+        const n = an.course > 0.5 ? 2 : 1;
+        for (let i = 0; i < n; i++) footDust.push({ wx: player.x - 2 + Math.random() * 4 - an.vx * 3, wy: player.y + 5, t: 0, life: 18 + an.course * 8, dirt: !!dirt, big: an.course });
       }
     }
     for (let i = footDust.length - 1; i >= 0; i--) {
       const p = footDust[i]; p.t++;
       if (p.t >= p.life) { footDust.splice(i, 1); continue; }
-      const k = p.t / p.life, r = 1.4 + k * 3.8;
+      const k = p.t / p.life, r = 1.4 + k * (3.8 + (p.big || 0) * 2);
       ctx.fillStyle = (p.dirt ? "rgba(196,174,136," : "rgba(150,166,110,") + (0.3 * (1 - k)) + ")";
       ctx.beginPath(); ctx.ellipse(px(p.wx), py(p.wy) - k * 3, r, r * 0.5, 0, 0, 7); ctx.fill();
     }
 
-    // ---- repère : roulis + léger penché dans la direction
-    ctx.save();
-    const pvx = x, pvy = y + 6;
-    ctx.translate(pvx, pvy);
-    const lean = (d === "left" ? -0.05 : d === "right" ? 0.05 : d === "up" ? -0.02 : 0.02) * g;
-    ctx.rotate(swing * 0.05 + lean);
-    ctx.translate(-pvx, -pvy);
-
-    const bob = idle ? breathe * 0.5 : -bounce * 1.8;
-    const yy = y + bob;
-    const sideAxis = (d === "left" || d === "right");
-    const backX = { left: 1, right: -1, up: 0, down: 0 }[d];
-    const backYd = { up: 1, down: -1, left: 0, right: 0 }[d];
-
-    // ---- corps : mannequin détaillé avec contour (js/persos.js)
-    const restBehind = d === "up" && atk <= 0 && player.spin <= 0;
-    if (restBehind) drawArme();
-    const flow = (g * 3.6) + Math.sin(time * 0.18 + wc) * (0.7 + g * 1.4);
-    const info = Persos.dessiner(ctx, x, y + 9, lookChevalier,
-      { dir: d, w: wc, gait: g, breathe, flow, t: time, flash: hurtTint }, DPR);
-    if (!restBehind) drawArme();
-    ctx.restore(); // roulis
-    return info;
-
-    function drawArme() {
-    // ---- arme (dessin selon la forme : épée, hache, lance, marteau)
-    const W = curWeapon();
-    const [cLit, cMid, cDark] = W.couleurs || [COL.steelLit, COL.steel, COL.steelDark];
-    const len = W.lame || 12;
-    if (player.spin > 0) {
-      // tourbillon : la lame fait un tour complet, traînée circulaire
-      const k = 1 - player.spin / 24;
-      const ang = -Math.PI / 2 + k * Math.PI * 2.2;
-      ctx.strokeStyle = "rgba(255,248,224," + (0.5 * Math.sin(k * Math.PI)) + ")";
-      ctx.lineWidth = 3.2;
-      ctx.beginPath(); ctx.arc(x, yy, len + 3, ang - 2.4, ang); ctx.stroke();
-      ctx.save(); ctx.translate(x, yy); ctx.rotate(ang);
-      drawWeaponShape(W, len, cLit, cMid, cDark);
-      ctx.restore();
-    } else if (atk > 0) {
-      const baseAng = Math.atan2(dv.y, dv.x);
-      const hxp = x + dv.x * 3, hyp = yy + dv.y * 3 - 1;
-      if (W.forme === "lance") {
-        // estoc : recul, puis la lance jaillit droit devant
-        const ext = atkP < 0.2 ? -3 * (atkP / 0.2) : atkP < 0.5 ? -3 + (atkP - 0.2) / 0.3 * 14 : 11 - (atkP - 0.5) / 0.5 * 11;
-        if (atkP > 0.25 && atkP < 0.7) {
-          ctx.strokeStyle = "rgba(255,248,224,.35)"; ctx.lineWidth = 1.2;
-          for (const o of [-3, 3]) { ctx.beginPath(); ctx.moveTo(hxp - dv.y * o, hyp + dv.x * o); ctx.lineTo(hxp + dv.x * (len + ext) - dv.y * o, hyp + dv.y * (len + ext) + dv.x * o); ctx.stroke(); }
-        }
-        ctx.save(); ctx.translate(hxp + dv.x * (ext - 6), hyp + dv.y * (ext - 6)); ctx.rotate(baseAng);
-        drawWeaponShape(W, len, cLit, cMid, cDark);
-        ctx.restore();
-      } else {
-        const heavy = W.forme === "marteau";
-        const a0 = heavy ? -3.1 : W.forme === "hache" ? -2.6 : -2.3;
-        const a1 = heavy ? 0.25 : W.forme === "hache" ? 1.4 : 1.15;
-        // le marteau monte lentement puis s'abat d'un coup
-        const e2 = heavy ? (atkP < 0.5 ? 0 : Math.min(1, ((atkP - 0.5) / 0.22) ** 2)) : 0;
-        const sweep = heavy
-          ? (atkP < 0.5 ? a0 + 0.3 - atkP * 0.6 : a0 + (a1 - a0) * e2)
-          : atkP < 0.12 ? a0 - atkP * 1.2
-          : atkP < 0.64 ? a0 + (atkP - 0.12) / 0.52 * (a1 - a0)
-          : a1 + (atkP - 0.64) * 0.6;
-        const trailOn = heavy ? (atkP > 0.5 && atkP < 0.85) : (atkP > 0.14 && atkP < 0.8);
-        if (trailOn) {
-          const a = heavy ? 0.6 * (1 - (atkP - 0.5) / 0.35) : 0.55 * (1 - Math.abs(atkP - 0.5) * 2);
-          ctx.strokeStyle = "rgba(255,248,224," + Math.max(0, a) + ")";
-          ctx.lineWidth = heavy ? 4 : W.forme === "hache" ? 3.4 : 2.6;
-          ctx.beginPath(); ctx.arc(hxp, hyp, len, baseAng + a0, baseAng + sweep, false); ctx.stroke();
-        }
-        ctx.save(); ctx.translate(hxp, hyp); ctx.rotate(baseAng + sweep);
-        drawWeaponShape(W, len, cLit, cMid, cDark);
-        ctx.restore();
+    // ---- traînée de la lame (ruban qui s'estompe)
+    const tr = an.trail;
+    if (tr.length > 1) {
+      for (let i = 1; i < tr.length; i++) {
+        const a = tr[i - 1], b = tr[i];
+        const k = Math.max(0, 1 - b.age / 9);
+        ctx.fillStyle = "rgba(255,248,224," + (0.42 * k).toFixed(3) + ")";
+        ctx.beginPath();
+        ctx.moveTo(px(a.bx), py(a.by)); ctx.lineTo(px(a.tx), py(a.ty));
+        ctx.lineTo(px(b.tx), py(b.ty)); ctx.lineTo(px(b.bx), py(b.by));
+        ctx.closePath(); ctx.fill();
       }
-    } else {
-      // arme portée au repos
-      const sb = bounce * 1.4;
-      ctx.save();
-      const sx2 = (d === "left" ? x - 5 : x + 5);
-      ctx.translate(sx2, yy + 0.5 + sb);
-      ctx.rotate(swing * 0.12 + (d === "left" ? 0.16 : -0.16) + Math.PI / 2);
-      const carry = W.forme === "lance" ? len * 0.75 : W.forme === "epee" ? 9 : len * 0.7;
-      ctx.translate(-3, 0);
-      drawWeaponShape(W, carry, cLit, cMid, cDark, true);
-      ctx.restore();
     }
 
+    // ---- corps (js/persos.js) et épée, devant ou derrière selon sa profondeur
+    ctx.save();
+    if (P.chute) {                                  // il s'effondre sur le côté
+      ctx.translate(x, y + 9); ctx.rotate(P.chuteS * P.chute * 1.42); ctx.translate(-x, -(y + 9));
+    }
+    const pose = P.persos;
+    pose.flash = hurtTint;
+    const info = Persos.preparer(lookChevalier, pose, DPR, x, y + 9);
+    const m = info.mains[P.arme.main] || { x, y };
+    if (!P.arme.devant) drawArme(m);
+    Persos.poser(ctx, x, y + 9, pose);
+    if (P.arme.devant) drawArme(m);
+    ctx.restore();
+    return info;
+
+    function drawArme(m) {
+      const [cLit, cMid, cDark] = W.couleurs || [COL.steelLit, COL.steel, COL.steelDark];
+      const len = (W.lame || 12) * P.arme.court;
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(P.arme.ang);
+      drawWeaponShape(W, len, cLit, cMid, cDark, !P.arme.actif);
+      ctx.restore();
+      // mémorise la lame pendant la frappe (pour la traînée)
+      if ((P.arme.actif || player.spin > 0) && state === "play") {
+        const ux = Math.cos(P.arme.ang), uy = Math.sin(P.arme.ang);
+        const last = tr[tr.length - 1];
+        const tip = { tx: m.x + ux * (len + 1) + cam.x, ty: m.y + uy * (len + 1) + cam.y, bx: m.x + ux * len * 0.3 + cam.x, by: m.y + uy * len * 0.3 + cam.y, age: 0 };
+        if (!last || Math.hypot(last.tx - tip.tx, last.ty - tip.ty) > 0.8) { tr.push(tip); if (tr.length > 8) tr.shift(); }
+      }
     }
   }
   function roundRectP(x, y, w, h, r) {
@@ -2519,10 +2615,15 @@
     }
     // dessin : js/ennemis.js (renvoie le haut de la tête, pour la barre de vie et les étoiles)
     const vx = player.x - e.x, vy = player.y - e.y, dist = Math.hypot(vx, vy) || 1;
-    const top = Ennemis.dessiner(ctx, x, y, e, {
+    const R = reaction(e), pied = y + e.r * 0.9;
+    if (R) { ctx.save(); ctx.translate(x, pied); ctx.rotate(R.rot); ctx.scale(R.sx, R.sy); ctx.translate(-x, -pied); }
+    // en meute, le geste d'attaque dessiné suit l'IA (il part à la préparation), pas la distance
+    const dAtk = e.ia ? (e.ia.mode === "prep" ? 0 : 999) : dist;
+    let top = Ennemis.dessiner(ctx, x, y, e, {
       t: time, dpr: DPR, hit,
-      menace: dist < e.aggro, dist, dx: vx / dist, dy: vy / dist,   // pour viser l'attaque
+      menace: dist < e.aggro, dist: dAtk, dx: vx / dist, dy: vy / dist,   // pour viser l'attaque
     });
+    if (R) { ctx.restore(); if (typeof top === "number") top = pied + (top - pied) * R.sy; }
     if (e.elite) couronne(x, (typeof top === "number" ? top : y - e.r * 2) - 3);
     // petite barre de vie (ennemis normaux blessés ; les boss ont la grande barre)
     if (!e.def.boss && e.hp < e.maxHp) {
@@ -2536,6 +2637,54 @@
         drawStar(x + Math.cos(a) * 7, top - 2.5 + Math.sin(a) * 2.2, 1.8, "#ffe08a");
       }
     }
+  }
+  // réaction au coup : le corps s'écrase et bascule loin du coup, puis revient en oscillant (ressort amorti)
+  function reaction(e) {
+    if (e.hitT === undefined || e.hitT > 34) return null;
+    const t = e.hitT, ca = Math.cos(e.hitA), sa = Math.sin(e.hitA);
+    const lourd = e.def.boss ? 0.45 : 1;
+    const ecrase = Math.exp(-t * 0.3) * 0.24 * lourd;
+    return {
+      rot: Math.exp(-t * 0.15) * Math.cos(t * 0.4) * 0.34 * ca * lourd,
+      sx: 1 + ecrase * (0.55 + 0.45 * Math.abs(sa)), sy: 1 - ecrase,
+    };
+  }
+  // mort animée : le slime s'écrase en flaque, le loup bascule sur le flanc, la brute tombe à genoux puis s'effondre
+  function drawEnemyMort(e) {
+    const t = e.mortT || 0, D = e.deadT || 48;
+    const x = px(e.x), y = py(e.y), pied = y + e.r * 0.9;
+    const fondu = e.def.boss ? 30 : 16;
+    const a = 1 - Math.max(0, Math.min(1, (t - (D - fondu)) / fondu));
+    const s = e.chute || 1;
+    const doux = (u) => u * u * (3 - 2 * u);
+    ctx.save();
+    ctx.globalAlpha = a;
+    let rot = 0, sx = 1, sy = 1, dy = 0;
+    if (e.dessin === "slime") {
+      const k = doux(Math.min(1, t / 14));
+      // flaque qui s'étale puis sèche
+      ctx.fillStyle = "rgba(100,125,52," + (0.55 * a).toFixed(3) + ")";
+      ctx.beginPath(); ctx.ellipse(x, pied - 0.5, e.r * (0.6 + 1.3 * k), e.r * (0.25 + 0.45 * k), 0, 0, 7); ctx.fill();
+      sx = 1 + 0.9 * k; sy = Math.max(0.12, 1 - 0.85 * k) + Math.sin(Math.min(1, t / 14) * Math.PI) * 0.18;
+    } else if (e.def.boss) {
+      castShadow(e.x, e.y + 3, e.r + 1, e.r * 0.5);
+      const g = doux(Math.min(1, t / 20));                    // à genoux, tremblant
+      const c = Math.max(0, Math.min(1, (t - 26) / 16));      // puis s'effondre
+      const cc = c * c;
+      sy = 1 - 0.14 * g;
+      rot = s * (cc * 1.42 - (c >= 1 ? Math.sin(Math.min(1, (t - 42) / 10) * Math.PI) * 0.1 : 0));
+      if (t < 26) rot += Math.sin(t * 1.7) * 0.03 * g;
+      if (c >= 1 && !e.choc) { e.choc = true; shake = Math.max(shake, 5); burst(e.x + s * e.r * 1.6, e.y + 2, "poussiere1"); }
+    } else {
+      castShadow(e.x, e.y + 3, e.r + 1, e.r * 0.5);
+      const c = Math.min(1, t / 13), cc = c * c;              // bascule de plus en plus vite…
+      const rebond = c >= 1 ? Math.sin(Math.min(1, (t - 13) / 8) * Math.PI) * 0.16 : 0;   // …et rebondit au sol
+      rot = s * (cc * 1.45 - rebond);
+      dy = cc * 1.5;
+    }
+    ctx.translate(x, pied + dy); ctx.rotate(rot); ctx.scale(sx, sy); ctx.translate(-x, -pied);
+    Ennemis.dessiner(ctx, x, y, e, { t: time, dpr: DPR, hit: t < 3, menace: false, dist: 999, dx: 0, dy: 0, alpha: a });
+    ctx.restore();
   }
   function drawStar(x, y, r, c) {
     ctx.fillStyle = c; ctx.beginPath();
@@ -3169,7 +3318,7 @@
       list.push({ y: n.y * TILE + TILE, d: () => drawNpc(n) });
       if (n.def.dessin === "ronces") lights.push({ x: (n.x + 0.5) * TILE - cam.x, y: n.y * TILE - 5 - cam.y, r: 26, a: 0.7, warm: "255,130,40" });
     }
-    for (const e of enemies) if (!e.dead) list.push({ y: e.y, d: () => drawEnemy(e) });
+    for (const e of enemies) list.push({ y: e.y, d: () => (e.dead ? drawEnemyMort(e) : drawEnemy(e)) });
     for (const p of pickups) list.push({ y: p.y, d: () => drawPickup(p) });
     list.push({ y: player.y, d: drawKnight });
     list.sort((a, b) => a.y - b.y);
@@ -3431,6 +3580,7 @@
       get pickups() { return pickups; },
       get npcs() { return curNpcs.map((n) => n.id); },
       get cam() { return cam; },
+      get viewW() { return VIEW_W; },
       get script() { return scr && { mode: scr.mode, left: scr.queue.length }; },
       S, newGame, loadGame,
       move(x, y) { input.mx = x; input.my = y; },
@@ -3452,6 +3602,7 @@
         return state;
       },
       choose,
+      spawn(type, dx, dy) { const e = makeEnemy(type, player.x + dx, player.y + dy); enemies.push(e); return e; },
       killNearest() {
         let b = null, bd = 1e9;
         for (const e of enemies) if (!e.dead) { const d = (e.x - player.x) ** 2 + (e.y - player.y) ** 2; if (d < bd) { bd = d; b = e; } }

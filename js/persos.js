@@ -103,21 +103,43 @@
     }
   }
 
+  // Cinématique inverse à deux os : de l'articulation (ax, ay) vers la cible (tx, ty),
+  // os de longueurs l1 puis l2 ; (bx, by) = côté vers lequel le coude / genou doit plier.
+  // Renvoie [coudeX, coudeY, boutX, boutY] (le bout reste sur la droite vers la cible si trop loin).
+  function ik(ax, ay, tx, ty, l1, l2, bx, by) {
+    const dx = tx - ax, dy = ty - ay, d = Math.hypot(dx, dy) || 0.001;
+    const dd = Math.min(d, l1 + l2 - 0.02), ux = dx / d, uy = dy / d;
+    const ca = Math.max(-1, Math.min(1, (l1 * l1 + dd * dd - l2 * l2) / (2 * l1 * dd)));
+    const a = Math.acos(ca);
+    let best = null, bs = -1e9;
+    for (const sg of [-1, 1]) {
+      const c = Math.cos(a * sg), sn = Math.sin(a * sg);
+      const ex = ax + l1 * (ux * c - uy * sn), ey = ay + l1 * (ux * sn + uy * c);
+      const sc = (ex - (ax + tx) / 2) * bx + (ey - (ay + ty) / 2) * by;
+      if (sc > bs) { bs = sc; best = [ex, ey]; }
+    }
+    return [best[0], best[1], ax + ux * dd, ay + uy * dd];
+  }
+
   function jambes(g, L, P, A) {
     const { s, gait, w, hipY } = A;
     const K = L.armure;
     const leg = K ? MAILLE : (L.bas || "#4a3a2a");
     const boot = K ? "#5d646e" : BOTTE;
     const parJambe = (i, far) => {
-      let fx, lift;
-      if (s) { fx = i * Math.sin(w) * 3.2 * gait; lift = Math.max(0, i * Math.cos(w)) * 1.4 * gait; }
+      let fx, lift, fyo = 0, hx = s ? i * 0.5 : i * 1.55;
+      const pd = A.rig && A.rig.pieds && A.rig.pieds[i];
+      if (pd) {                                              // pose imposée (js/chevalier.js)
+        fx = (s ? 0 : i * 1.75) + pd.dx; lift = pd.lift; fyo = pd.dy || 0;
+        hx += A.rig.sway || 0;
+      } else if (s) { fx = i * Math.sin(w) * 3.2 * gait; lift = Math.max(0, i * Math.cos(w)) * 1.4 * gait; }
       else { fx = i * 1.75 + Math.sin(w) * 0.35 * gait; lift = Math.max(0, Math.sin(w + (i > 0 ? Math.PI : 0))) * 1.7 * gait; }
-      const hx = s ? i * 0.5 : i * 1.55;
-      const fy = -lift, ay = fy - 2.8;                     // pied, cheville
+      const fy = -lift + fyo, ay = fy - 2.8;               // pied, cheville
       const c = far ? ton(leg, -0.25) : leg;
       // genou : légèrement plié vers l'avant de profil, plus plié quand le pied se lève
-      const kx = (hx + fx) / 2 + (s ? s * (0.5 + lift * 0.8) : i * 0.15);
-      const ky = (hipY + ay) / 2 - lift * 0.3;
+      let kx = (hx + fx) / 2 + (s ? s * (0.5 + lift * 0.8) : i * 0.15);
+      let ky = (hipY + ay) / 2 - lift * 0.3;
+      if (pd && s) { const k = ik(hx, hipY, fx, ay, 2.95, 2.95, s, -0.2); kx = k[0]; ky = k[1]; }   // genou plié vers l'avant
       membre(g, hx, hipY, kx, ky, 1.65, 1.6, 1.05, c, 0.35);         // cuisse (quadriceps)
       membre(g, kx, ky, fx, ay, 1.05, 1.25, 0.72, c, 0.3);           // mollet
       if (K) { // jambière d'acier + genouillère anguleuse
@@ -132,6 +154,7 @@
       botte(g, far ? ton(boot, -0.25) : boot, fx, fy, s);
     };
     if (s) { parJambe(-1, true); parJambe(1, false); }
+    else if (A.rig && A.rig.pieds && (A.rig.pieds[-1].dy || 0) > (A.rig.pieds[1].dy || 0)) { parJambe(1, false); parJambe(-1, false); }
     else { parJambe(-1, false); parJambe(1, false); }
   }
 
@@ -271,6 +294,14 @@
     }
     // bras levé (bûcheron qui fend du bois)
     if (busy && i === 1 && !far) { ex = sx + 2.2; ey = sy - 1.5; hx = sx + 2.6; hy = sy - 4.5 + (1 - busy) * 6; }
+    // main placée par la pose (js/chevalier.js) : le coude se plie tout seul
+    const cible = A.rig && A.rig.mains && A.rig.mains[i];
+    if (cible && cible.length >= 4) {                 // main + coude déjà placés (en 3D, projetés)
+      hx = sx + cible[0]; hy = sy + cible[1]; ex = sx + cible[2]; ey = sy + cible[3];
+    } else if (cible) {
+      const k = ik(sx, sy, sx + cible[0], sy + cible[1], 3.5, 3.6, s ? -s * 0.8 : i, s ? 0.6 : 0.5);
+      ex = k[0]; ey = k[1]; hx = k[2]; hy = k[3];
+    }
     const m = musc || K ? 1 : 0.82;
     membre(g, sx, sy, ex, ey, 1.4 * m, 1.45 * m, 0.95 * m, col, 0.42);   // deltoïde + biceps
     if (K) {
@@ -588,9 +619,10 @@
     const sw = Math.sin(w) * gait;
     const bounce = Math.abs(Math.sin(w)) * gait;
     const stoop = L.vieux ? 1 : 0;
-    const by = -bounce * 1 + (P.breathe || 0) * 0.25;
+    const R = P.rig || null;                 // pose complète imposée (chevalier, js/chevalier.js)
+    const by = R ? R.bob || 0 : -bounce * 1 + (P.breathe || 0) * 0.25;
     const A = {
-      s, back, gait, w, sw, busy: P.busy || 0,
+      s, back, gait, w, sw, busy: P.busy || 0, rig: R,
       hipY: -8.2 + by * 0.4, shY: -16 + by + stoop,
       // carrure : demi-largeur des épaules (le chevalier est le plus large)
       musc: !L.robe && !L.enfant && !L.vieux,
@@ -599,19 +631,38 @@
     };
     A.hx = (s ? s * 0.5 : 0) + (stoop ? s * 0.8 : 0) - sw * 0.25;
     A.hy = -20.6 + by + stoop * 1.5;
+    if (R) {
+      A.hipY = -8.2 + by;                    // les hanches suivent le rebond : les genoux plient
+      if (R.tete) { A.hx += R.tete[0]; A.hy += R.tete[1]; }
+    }
+    // haut du corps : décalé (balancement des hanches) et penché (cisaillement autour des hanches)
+    const pen = R && s ? -(R.lean || 0) * s / 7.8 : 0;
+    const dyH = R && !s ? (R.lean || 0) * (back ? -0.3 : 0.3) : 0;
+    A.xf = { c: pen, sway: R ? R.sway || 0 : 0, dy: dyH, hipY: A.hipY };
+    const haut = (f) => {
+      if (!R) { f(); return; }
+      g.save(); g.translate(A.xf.sway, dyH);
+      if (pen) g.transform(1, 0, pen, 1, -pen * A.hipY, 0);
+      f(); g.restore();
+    };
 
-    cape(g, L, P, A, false);
-    cheveuxDerriere(g, L, A);
-    if (s) bras(g, L, P, A, -1, true);
+    haut(() => { cape(g, L, P, A, false); cheveuxDerriere(g, L, A); if (s) bras(g, L, P, A, -1, true); });
     if (L.robe) robe(g, L, P, A); else jambes(g, L, P, A);
-    torse(g, L, P, A);
-    if (s) bras(g, L, P, A, 1, false);
-    else { bras(g, L, P, A, -1, false); bras(g, L, P, A, 1, false); }
-    if (L.armure) epaulieres(g, L, A);
-    cape(g, L, P, A, true);
-    accessoire(g, L, A);
-    tete(g, L, P, A);
+    haut(() => {
+      torse(g, L, P, A);
+      if (s) bras(g, L, P, A, 1, false);
+      else { bras(g, L, P, A, -1, false); bras(g, L, P, A, 1, false); }
+      if (L.armure) epaulieres(g, L, A);
+      cape(g, L, P, A, true);
+      accessoire(g, L, A);
+      tete(g, L, P, A);
+    });
     return A;
+  }
+  // point du haut du corps (repère du dessin) → position réelle après balancement / penché
+  function transformer(A, p) {
+    const X = A.xf;
+    return [p[0] + X.sway + X.c * (p[1] - X.hipY), p[1] + X.dy];
   }
 
   // ---------------------------------------------------------------- rendu avec contour
@@ -625,12 +676,20 @@
 
   // dessine le personnage, pieds au sol en (x, y) dans le repère courant de ctx
   function dessiner(ctx, x, y, look, pose, dpr) {
+    const info = preparer(look, pose, dpr, x, y);
+    poser(ctx, x, y, pose);
+    return info;
+  }
+  // en deux temps (le chevalier glisse son épée devant OU derrière le corps) :
+  // preparer() peint dans l'image cachée et renvoie les repères (mains…), poser() la recopie.
+  let scCur = 1;
+  function preparer(look, pose, dpr, x, y) {
     if (dpr !== dprCur) {
       dprCur = dpr;
       spr.width = sil.width = Math.ceil(SW * dpr); spr.height = sil.height = Math.ceil(SH * dpr);
     }
     sg.setTransform(1, 0, 0, 1, 0, 0); sg.clearRect(0, 0, spr.width, spr.height);
-    const sc = look.enfant ? 0.8 : 1;
+    const sc = scCur = look.enfant ? 0.8 : 1;
     sg.setTransform(dpr * sc, 0, 0, dpr * sc, OX * dpr, OY * dpr);
     const A = corps(sg, look, pose);
     // silhouette (pour le contour et l'éclair)
@@ -638,6 +697,13 @@
     lg.clearRect(0, 0, sil.width, sil.height); lg.drawImage(spr, 0, 0);
     lg.globalCompositeOperation = "source-in"; lg.fillStyle = CONTOUR; lg.fillRect(0, 0, sil.width, sil.height);
     lg.globalCompositeOperation = "source-over";
+    // positions utiles pour l'appelant (en coordonnées écran)
+    const mains = {};
+    if (A.main) for (const k in A.main) { const p = transformer(A, A.main[k]); mains[k] = { x: x + p[0] * sc, y: y + p[1] * sc }; }
+    const tt = transformer(A, [A.hx, A.hy]);
+    return { tete: { x: x + tt[0] * sc, y: y + tt[1] * sc }, epaule: y + A.shY * sc, main: A.main, mains };
+  }
+  function poser(ctx, x, y, pose) {
     const t = 0.42;
     ctx.save();
     ctx.globalAlpha = 0.85;
@@ -650,10 +716,8 @@
       ctx.globalAlpha = 0.55; ctx.drawImage(sil, x - OX, y - OY, SW, SH);
     }
     ctx.restore();
-    // positions utiles pour l'appelant (en coordonnées écran)
-    return { tete: { x: x + A.hx * sc, y: y + A.hy * sc }, epaule: y + A.shY * sc, main: A.main };
   }
 
   // membre / poly / OMBRE / REFLET / TRAIT : réutilisés par js/ennemis.js (même style)
-  window.Persos = { dessiner, ton, membre, poly, OMBRE, REFLET, TRAIT };
+  window.Persos = { dessiner, preparer, poser, ton, membre, poly, OMBRE, REFLET, TRAIT, ik };
 })();

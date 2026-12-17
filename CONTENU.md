@@ -106,6 +106,17 @@ Puis le placer sur une carte : `enemies: [{ type: "crapaudMere", x: 10, y: 6 }]`
 Un **dessin nouveau** (pas slime/loup/brute) ou un **comportement nouveau** (pas poursuite/charge)
 demande un peu de code dans `game.js` (`drawEnemy`, `updateEnemies`).
 
+**Meute (v19)** : les slimes et loups « poursuite » (pas les boss) ne foncent plus en tas. Ils
+rôdent en cercle autour du chevalier, puis attaquent **chacun leur tour** : ils se tassent (le
+signal pour esquiver), bondissent, puis reculent en te fixant (`MEUTE` et `meuteAI` dans
+`game.js` : distance de l'anneau, vitesse du bond, nombre d'attaquants à la fois). Les coups
+reçus les font basculer (`reaction`), et chaque mort est animée (`drawEnemyMort` : le slime
+s'écrase en flaque, le loup tombe sur le flanc, le boss s'agenouille puis s'effondre).
+
+**Chevalier (v19)** : animation et mouvement dans `js/chevalier.js` (vitesse avec élan,
+foulée calée sur la distance, combo de 3 coups par arme, pose 3D projetée, chute à la mort) ;
+`js/persos.js` dessine la pose.
+
 ## Exemple : une compétence
 
 ```js
