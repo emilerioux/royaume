@@ -22,6 +22,7 @@
       <div id="lvl"><span id="lvl-n">Nv 1</span><span id="xpbar"><i id="xp-fill"></i></span></div>
       <div id="gold"><span class="coin">◆</span><span id="gold-n">0</span></div>
       <div id="tracker" hidden></div>
+      <button id="quest-btn" aria-label="Quêtes">📜</button>
       <button id="menu-btn" aria-label="Journal">☰</button>
       <div id="bossbar" hidden><span class="bn"></span><span class="bt"><i class="bf"></i></span></div>
     </div>
@@ -131,7 +132,7 @@
       <button id="btn-talents" class="ghost" type="button">🌟 Talents <b></b></button>
       <div class="scroll">
         <h3>Quêtes</h3>
-        <div id="menu-quests"></div>
+        <button id="btn-quetes" class="ghost" type="button">📜 Voir les quêtes</button>
         <h3>Équipement</h3>
         <div id="menu-gear"></div>
         <h3>Sac</h3>
@@ -186,6 +187,19 @@
         <div id="tal-tabs" class="seg" role="tablist" aria-label="Branches"></div>
         <p id="tal-desc" class="fd"></p>
         <div id="tal-list"></div>
+      </div>
+    </div>
+
+    <!-- Quêtes (bouton 📜) : Histoire / Secondaires, quête suivie -->
+    <div id="quetes" class="panel" hidden>
+      <header class="pbar">
+        <button class="pback" type="button" data-back aria-label="Retour">‹</button>
+        <h2>Quêtes</h2>
+        <span></span>
+      </header>
+      <div class="pbody">
+        <div id="qt-tabs" class="seg" role="radiogroup" aria-label="Type de quêtes"></div>
+        <div id="qt-list"></div>
       </div>
     </div>
 

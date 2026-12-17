@@ -88,18 +88,6 @@
   const cas = (liste, defaut) => liste.reduceRight((sinon, [si, alors]) => [{ si, alors, sinon }], defaut || []);
   R.scenes = R.scenes || {};
 
-  // le chapitre 2 commence dès que le chapitre 1 est fini (aussi pour une vieille sauvegarde)
-  R.evenement({
-    id: "debutCh2", si: (S) => S.quete("amulette") === "done" && S.chapitre() < 2,
-    script: [
-      { faire: (S) => S.chapitre(2) },
-      { titre: "Chapitre 2", sous: "La clairière de la pierre" },
-      nar("Cette nuit-là, l'amulette ne refroidit pas."),
-      nar("Elle bat contre ta poitrine, tiède, comme un second cœur."),
-      nar("Au matin, elle semble tirer vers l'est. Vers le chantier de Gaspard."),
-    ],
-  });
-
   // ---------------------------------------------------------- le chêne mort (village, 23,34)
   R.evenement({
     id: "cheneAmulette", carte: "village", zone: { x: 22, y: 33, w: 1, h: 3 },   // la case juste devant le chêne

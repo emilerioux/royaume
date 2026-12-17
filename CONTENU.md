@@ -79,6 +79,8 @@ R.quete({
   offre:   ["Tu n'aurais pas vu mon chat ? Il est parti vers la forêt…"],
   encours: ["Il est roux, avec une oreille cassée."],
   fin:     ["Minou ! Merci, chevalier."],
+  refus:   ["Bon… Reviens vite, s'il te plaît."],   // facultatif : si on répond « Plus tard »
+  rappel:  ["Alors, mon chat ? Tu veux bien m'aider ?"], // facultatif : quand on revient après « Plus tard »
 });
 ```
 
@@ -157,6 +159,20 @@ Il se joue **une seule fois**. Sans `zone`, il se déclenche dès que `si` devie
   `surFin` de la quête précédente). Sans `donneur` ni `rendre`, elle se termine seule.
 - **Quêtes secondaires** : disponibles n'importe quand (pas liées à un chapitre) ; difficulté en tête
   du résumé : ★ facile, ★★ moyenne, ★★★ difficile.
+
+## Le joueur choisit son rythme (panneau 📜 Quêtes)
+
+- Après l'`offre` d'un donneur, le moteur demande toujours **« Accepter » / « Plus tard »**.
+  « Plus tard » laisse la quête dans « À prendre » (drapeau `_tard_<id>`) ; la fois suivante, le PNJ
+  dit son `rappel` (ou une phrase par défaut) au lieu de toute l'offre, puis redemande.
+- **Rien n'est forcé** : même l'histoire principale s'accepte. Le chapitre 2 commence dans le
+  `surAccepte` du *Sentier des gardiens* (carton « Chapitre 2 »), pas à la fin du chapitre 1.
+  Pour un nouveau chapitre : faire pareil (`surAccepte` → `S.chapitre(n)` + `S.jouer([{ titre, sous }])`).
+- Le bouton 📜 (ou la touche **L**, ou « Voir les quêtes » dans le journal) ouvre le panneau :
+  onglets Histoire / Secondaires, groupes En cours / À prendre / Terminées, et « où aller »
+  (« Va voir X (lieu) », tiré du `ou` du PNJ). Un point doré signale une quête nouvelle.
+- Toucher une carte la fait **suivre** (`world.suivie`) : c'est elle que montre le bandeau en haut.
+  Retoucher = ne plus rien suivre. Accepter une quête la fait suivre automatiquement.
 
 ## Légende des cartes
 

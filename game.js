@@ -81,7 +81,7 @@
   const xpPour = (n) => 100 + (n - 1) * 60;
 
   // ---------------------------------------------------------------- état
-  let state = "title"; // title | play | dialogue | menu | shop | over
+  let state = "title"; // title | play | dialogue | menu | shop | over | talents | quetes
   let mapId = "village";
   let map = MAPS.village;
   let cam = { x: 0, y: 0 };
@@ -242,6 +242,7 @@
       iframe: 0, attack: 0, spin: 0, dash: 0, kb: { x: 0, y: 0 }, moving: false,
       points: 0, talents: {}, rempartUse: false,
       an: Chevalier.etat(), step: 0, attackA: Math.PI / 2, atkBuf: 0, atkFin: -99,   // animation (js/chevalier.js)
+      charge: 0, spinFort: false, bash: 0, bashCd: 0, bashA: 0, courant: false,       // attaque chargée, coup de bouclier, attaque en courant
     });
     lvlQueue.length = 0; lastHurt = -1e9; regenT = 0; comboN = 0;
   }
@@ -310,7 +311,7 @@
     player.x = Math.max(TILE, Math.min((map.w - 1.5) * TILE, tx * TILE + TILE / 2));
     player.y = Math.max(TILE, Math.min((map.h - 1.5) * TILE, ty * TILE + TILE / 2));
     player.kb.x = player.kb.y = 0;
-    player.attack = 0; player.spin = 0; player.dash = 0;
+    player.attack = 0; player.spin = 0; player.dash = 0; player.bash = 0; player.charge = 0; player.spinFort = false;
     if (player.an) { player.an.dir = player.dir; player.an.faceA = Chevalier.ANG[player.dir] || Math.PI / 2; player.an.trail.length = 0; player.an.mortT = -1; player.an.hurtT = 99; }
     footDust.length = 0;
     fx.length = 0;
@@ -635,6 +636,7 @@
     const q = R.quetes[id], st = Q(id);
     if (st.state === "done") return;
     st.state = "done";
+    if (world.suivie === id) world.suivie = null;
     const o = q.objectif;
     if (o.livrer) removeItem(o.livrer);
     if (o.trouver && !q.garderObjet) removeItem(o.trouver);
@@ -746,7 +748,9 @@
         gainXp(ch.xp != null ? ch.xp : 10);
         save();
       });
+      return;
     }
+    return false;                 // rien à portée : le bouton ✋ donne un coup de bouclier
   }
 
   // ---------------------------------------------------------------- feux de camp (caractère « * » sur la carte)
@@ -850,14 +854,33 @@
         return;
       }
     }
-    // 2) une quête à donner (principales d'abord)
-    const offer = list
+    // 2) une quête à donner (principales d'abord) : on l'accepte, ou on la garde pour plus tard.
+    //    Remise à plus tard, elle reste « À prendre » (📜) ; le PNJ la repropose en une phrase.
+    const offres = list
       .filter((qid) => R.quetes[qid].donneur === id && Q(qid).state === "available")
-      .sort((a, b) => (R.quetes[a].type === "secondaire") - (R.quetes[b].type === "secondaire"))[0];
+      .sort((a, b) => (R.quetes[a].type === "secondaire") - (R.quetes[b].type === "secondaire"));
+    const neuve = offres.find((qid) => !world.flags["_tard_" + qid]);
+    const offer = neuve || offres[0];
     if (offer) {
-      runScript([...(R.quetes[offer].offre || []), { faire: () => acceptQuest(offer) }], name);
+      const q = R.quetes[offer];
+      const diffQ = ((q.resume || "").match(/^(★+[^—]*?)\s*—/) || [])[1];
+      let continuer = false;
+      runScript([
+        ...(neuve ? (q.offre || []) : (q.rappel || ["Alors ? Tu t'en charges ?"])),
+        { q: "Accepter « " + q.nom + " »" + (diffQ ? " (" + diffQ + ")" : "") + " ?", choix: [
+          { t: "Accepter", faire: () => { delete world.flags["_tard_" + offer]; world.suivie = offer; acceptQuest(offer); } },
+          { t: "Plus tard", faire: () => { world.flags["_tard_" + offer] = true; continuer = !neuve; save(); },
+            puis: neuve ? (q.refus || ["Pas de souci. Reviens me voir quand tu veux."]) : [] },
+        ] },
+      ], name, () => { if (continuer) parlerSansOffre(n); });
       return;
     }
+    parlerSansOffre(n);
+  }
+  // la suite d'une conversation quand il n'y a pas de quête à proposer
+  function parlerSansOffre(n) {
+    const id = n.id, def = n.def, name = def.nom;
+    const list = questsFor(id);
     // 3) une quête en cours donnée par ce PNJ
     for (const qid of list) {
       const q = R.quetes[qid];
@@ -936,6 +959,7 @@
   const heartsEl = document.getElementById("hearts");
   const goldNEl = document.getElementById("gold-n");
   const trackerEl = document.getElementById("tracker");
+  const questBtn = document.getElementById("quest-btn");
   function heartSVG(kind) {
     const fill = kind === "full" ? "#e8455f" : kind === "half" ? "#e8455f" : "#3a2a18";
     const clip = kind === "half" ? '<clipPath id="h"><rect x="0" y="0" width="12" height="24"/></clipPath>' : "";
@@ -961,10 +985,13 @@
     const c = R.competences[player.comp];
     btnC.hidden = !c;
     if (c) { btnC.querySelector(".ci").textContent = c.icone; btnC.setAttribute("aria-label", c.nom); }
-    // suivi de quête : principales d'abord
+    // suivi de quête : celle choisie dans 📜, sinon automatique (principales d'abord)
     let track = "";
-    const order = R.ordreQuetes.slice().sort((a, b) => (R.quetes[a].type === "secondaire") - (R.quetes[b].type === "secondaire"));
-    for (const id of order) {
+    const suivie = queteSuivie();
+    const order = suivie ? [suivie] : world.suivie === "aucune" ? []
+      : R.ordreQuetes.slice().sort((a, b) => (R.quetes[a].type === "secondaire") - (R.quetes[b].type === "secondaire"));
+    if (suivie && Q(suivie).state === "available") track = esc(R.quetes[suivie].nom) + " — <b>va voir " + esc(pnjNom(R.quetes[suivie].donneur)) + "</b>";
+    else for (const id of order) {
       const q = R.quetes[id], st = Q(id);
       if (st.state === "ready") { track = esc(q.nom) + " — <b>va voir " + esc(pnjNom(rendreA(q))) + "</b>"; break; }
       if (st.state === "active") {
@@ -975,6 +1002,9 @@
     }
     if (track) { trackerEl.innerHTML = track; trackerEl.hidden = false; }
     else trackerEl.hidden = true;
+    // pastille sur 📜 : une quête nouvelle à prendre, ou une quête à rendre, pas encore vue
+    const vues = world.qVues || {};
+    questBtn.classList.toggle("nouv", R.ordreQuetes.some((id) => { const e = Q(id).state; return (e === "available" || e === "ready") && vues[id] !== e; }));
   }
   // recharge du bouton ✦ + barre du boss (chaque image)
   let lastCdTxt = "";
@@ -993,30 +1023,11 @@
 
   // ---------------------------------------------------------------- menu / journal
   const menuEl = document.getElementById("menu");
-  function questLine(id) {
-    const q = R.quetes[id], st = Q(id), o = q.objectif;
-    let s = "";
-    if (st.state === "available") s = '<span class="prog">Disponible — va voir ' + esc(pnjNom(q.donneur)) + "</span>";
-    else if (st.state === "active") s = '<span class="prog">' + esc(q.suivi || "En cours") + (o.tuer ? " : " + st.progress + "/" + o.n : "") + "</span>";
-    else if (st.state === "ready") s = '<span class="prog">Objectif atteint — va voir ' + esc(pnjNom(rendreA(q))) + "</span>";
-    else if (st.state === "done") s = '<span class="done">✔ Terminée</span>';
-    const first = q.resume || (q.offre || []).find((l) => typeof l === "string") || "";
-    return '<div class="q' + (st.state === "done" ? " is-done" : "") + '"><div class="qn">' + esc(q.nom) + '</div><div class="qd">' + esc(first) + '</div><div class="qs">' + s + "</div></div>";
-  }
   function renderMenu() {
     // stats
     document.getElementById("menu-stats").innerHTML =
       '<span><b>Nv ' + player.level + '</b> · ' + player.xp + "/" + xpPour(player.level) + ' XP</span>' +
       '<span>❤️ ' + player.maxHp + '</span><span>⚔️ ' + weaponDmg() + ' dégâts</span><span>💪 Force ' + player.force + "</span>";
-    // quêtes
-    const qbox = document.getElementById("menu-quests");
-    let main = "", side = "";
-    for (const id of R.ordreQuetes) {
-      if (Q(id).state === "locked") continue;
-      if (R.quetes[id].type === "secondaire") side += questLine(id); else main += questLine(id);
-    }
-    qbox.innerHTML = (main || '<div class="empty">Aucune quête principale.</div>') +
-      (side ? '<div class="qsub">Quêtes secondaires</div>' + side : "");
     // équipement
     const gear = document.getElementById("menu-gear");
     gear.innerHTML = "";
@@ -1078,6 +1089,7 @@
     saveBtnT = setTimeout(() => { saveBtn.textContent = "Sauvegarder"; saveBtn.classList.remove("done"); }, 1600);
   });
   document.getElementById("btn-talents").addEventListener("click", () => { menuEl.hidden = true; ouvrirTalents(); });
+  document.getElementById("btn-quetes").addEventListener("click", () => { menuEl.hidden = true; state = "play"; ouvrirQuetes(); });
   function renderBestiaire() {
     const el = document.getElementById("menu-best");
     const types = Object.keys(world.kills || {}).filter((t) => R.ennemis[t] && !R.ennemis[t].boss);
@@ -1153,6 +1165,96 @@
     talentsEl._onClose = () => { state = "play"; updateHud(); };
     ouvrirPanneau(talentsEl);
   }
+  // ---------------------------------------------------------------- panneau des quêtes (bouton 📜)
+  // Toutes les quêtes débloquées : Histoire / Secondaires, « En cours », « À prendre », « Terminées ».
+  // Toucher une quête la fait suivre (affichée en haut de l'écran) ; la toucher encore arrête.
+  const quetesEl = document.getElementById("quetes");
+  let ongletQuetes = "principale";
+  const ENCOURS = ["available", "active", "ready"];
+  function queteSuivie() {
+    const id = world.suivie;
+    return id && id !== "aucune" && R.quetes[id] && ENCOURS.includes(Q(id).state) ? id : null;
+  }
+  function lieuPnj(pnjId) {
+    const p = R.pnj[pnjId], w = p && p.ou ? p.ou(S) : null;
+    return w && MAPS[w.carte] ? MAPS[w.carte].name : "";
+  }
+  function etapeQuete(id) {
+    const q = R.quetes[id], st = Q(id), o = q.objectif;
+    const voir = (pid) => "Va voir " + pnjNom(pid) + (lieuPnj(pid) ? " (" + lieuPnj(pid) + ")" : "");
+    if (st.state === "available") return voir(q.donneur);
+    if (st.state === "ready") return "Objectif atteint — v" + voir(rendreA(q)).slice(1);
+    if (st.state === "active") return (q.suivi || "En cours") + (o.tuer ? " : " + st.progress + "/" + o.n : "");
+    return "Terminée";
+  }
+  function ouvrirQuetes() {
+    if (state !== "play") return;
+    state = "quetes";
+    const ids = R.ordreQuetes.filter((id) => ENCOURS.includes(Q(id).state));
+    // s'ouvre sur l'onglet qui a du neuf, sinon sur la quête suivie, sinon sur l'histoire
+    const vues = world.qVues || {};
+    const neuf = ids.find((id) => (Q(id).state === "available" || Q(id).state === "ready") && vues[id] !== Q(id).state);
+    const ref = neuf || queteSuivie();
+    ongletQuetes = ref ? R.quetes[ref].type || "principale" : "principale";
+    renderQuetes();
+    world.qVues = {};
+    for (const id of R.ordreQuetes) world.qVues[id] = Q(id).state;
+    quetesEl._onClose = () => { state = "play"; updateHud(); save(); };
+    ouvrirPanneau(quetesEl);
+  }
+  function renderQuetes() {
+    const vues = world.qVues || {};
+    const tabs = document.getElementById("qt-tabs");
+    const compte = (t) => R.ordreQuetes.filter((id) => (R.quetes[id].type || "principale") === t && ENCOURS.includes(Q(id).state)).length;
+    tabs.innerHTML = "";
+    for (const [t, nom] of [["principale", "Histoire"], ["secondaire", "Secondaires"]]) {
+      const b = document.createElement("button");
+      b.type = "button"; b.setAttribute("role", "radio"); b.setAttribute("aria-checked", String(ongletQuetes === t));
+      b.innerHTML = esc(nom) + (compte(t) ? ' <i class="qt-n">' + compte(t) + "</i>" : "");
+      b.addEventListener("click", () => { ongletQuetes = t; renderQuetes(); });
+      tabs.appendChild(b);
+    }
+    const liste = document.getElementById("qt-list");
+    liste.innerHTML = "";
+    const ids = R.ordreQuetes.filter((id) => (R.quetes[id].type || "principale") === ongletQuetes && Q(id).state !== "locked");
+    const suivie = queteSuivie();
+    const groupes = [
+      ["En cours", ids.filter((id) => Q(id).state === "active" || Q(id).state === "ready")],
+      ["À prendre", ids.filter((id) => Q(id).state === "available")],
+      ["Terminées", ids.filter((id) => Q(id).state === "done")],
+    ];
+    if (!ids.length) {
+      liste.innerHTML = '<p class="qt-vide">' + (ongletQuetes === "principale" ? "Aucune quête d'histoire pour l'instant." : "Aucune quête secondaire pour l'instant. Parle aux gens du village !") + "</p>";
+      return;
+    }
+    for (const [titre, g] of groupes) {
+      if (!g.length) continue;
+      const h = document.createElement("h3"); h.className = "qt-h"; h.textContent = titre + " · " + g.length;
+      liste.appendChild(h);
+      for (const id of g) {
+        const q = R.quetes[id], st = Q(id), fini = st.state === "done";
+        const c = document.createElement(fini ? "div" : "button");
+        c.className = "qc" + (fini ? " fini" : "") + (id === suivie ? " suivie" : "") + (st.state === "ready" ? " prete" : "");
+        if (!fini) { c.type = "button"; c.setAttribute("aria-pressed", String(id === suivie)); }
+        const nouveau = !fini && (st.state === "available" || st.state === "ready") && vues[id] !== st.state;
+        c.innerHTML =
+          '<span class="qc-t"><b>' + esc(q.nom) + "</b>" + (nouveau ? '<i class="qc-nouv">Nouveau</i>' : "") +
+          (id === suivie ? '<i class="qc-suivie">Suivie</i>' : "") + "</span>" +
+          '<span class="qc-d">' + esc(q.resume || "") + "</span>" +
+          '<span class="qc-e">' + (fini ? "✔ " : st.state === "ready" ? "➜ " : "◆ ") + esc(etapeQuete(id)) + "</span>" +
+          (fini ? "" : '<span class="qc-a">' + (id === suivie ? "Toucher pour ne plus la suivre" : "Toucher pour la suivre") + "</span>");
+        if (!fini) c.addEventListener("click", () => {
+          world.suivie = id === queteSuivie() ? "aucune" : id;
+          toast(world.suivie === "aucune" ? "Plus aucune quête suivie" : "Quête suivie : " + q.nom);
+          renderQuetes(); updateHud(); save();
+        });
+        liste.appendChild(c);
+      }
+    }
+  }
+  questBtn.addEventListener("click", () => ouvrirQuetes());
+  trackerEl.addEventListener("click", () => ouvrirQuetes());
+
   function renderTalents(gagne) {
     const ids = Object.keys(R.branches);
     if (!brancheActive) brancheActive = ids.find((b) => R.ordreTalents.some((id) => R.talents[id].branche === b && peutApprendre(id))) || ids[0];
@@ -1547,13 +1649,21 @@
       const p = local(t);
       const inZone = leftHanded ? p.x > w * 0.4 : p.x < w * 0.6;
       if (stickId === null && inZone) stickStart(t.identifier, p.x, p.y);
+      // un doigt du côté des boutons qui rate ⚔️ de peu frappe quand même (et peut être tenu pour charger)
+      else if (!inZone && atkTouch === null) { atkTouch = t.identifier; atkHeld = true; pressAction("attack"); }
     }
   }, { passive: true });
   cv.addEventListener("touchmove", (e) => {
     e.preventDefault();
     for (const t of e.changedTouches) if (t.identifier === stickId) { const p = local(t); stickMove(p.x, p.y); }
   }, { passive: false });
-  const endTouch = (e) => { for (const t of e.changedTouches) if (t.identifier === stickId) stickEnd(); };
+  let atkTouch = null;
+  const endTouch = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === stickId) stickEnd();
+      if (t.identifier === atkTouch) { atkTouch = null; atkHeld = false; }
+    }
+  };
   cv.addEventListener("touchend", endTouch);
   cv.addEventListener("touchcancel", endTouch);
   // tap sur le canvas = avancer dialogue
@@ -1602,12 +1712,13 @@
     if (state === "over" && (k === "enter" || k === " ")) { document.getElementById("btn-revive").click(); return; }
     if (state === "lvlup" && (k === "enter" || k === " ")) { e.preventDefault(); document.getElementById("lvl-go").click(); return; }
     if (state === "lvlup" && k === "escape") { document.getElementById("lvl-later").click(); return; }
-    if (state === "talents" && (k === "escape" || k === "m")) { fermerPanneau(); return; }
+    if ((state === "talents" || state === "quetes") && (k === "escape" || k === "m" || (state === "quetes" && k === "l"))) { fermerPanneau(); return; }
     if (state === "play") {
       if (k === "j" || k === " ") { e.preventDefault(); input.attack = true; }
       if (k === "e" || k === "f") input.interact = true;
       if (k === "k" || k === "shift") input.skill = true;
       if (k === "m" || k === "escape" || k === "tab") { e.preventDefault(); openMenu(); }
+      if (k === "l") ouvrirQuetes();
     } else if (state === "menu" && (k === "m" || k === "escape")) {
       menuEl.hidden = true; state = "play";
     } else if (state === "shop" && k === "escape") {
@@ -1649,7 +1760,7 @@
     if (state !== "play") {
       input.attack = input.interact = input.skill = false; atkHeld = false;
       // hors jeu (dialogue, menu…) : le chevalier s'arrête en douceur, les pieds se reposent
-      if (player.an && state !== "title") { player.an.vx = player.an.vy = 0; player.attack = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
+      if (player.an && state !== "title") { player.an.vx = player.an.vy = 0; player.attack = 0; player.charge = 0; Chevalier.animer(player.an, 0, 0, dt, {}); }
       return;
     }
     keyboardMove();
@@ -1660,26 +1771,33 @@
     if (lvlQueue.length && !trans) { afficherNiveau(); return; }
     verifierLieux(dt);
     regenHorsCombat(dt);
-    if (input.interact) { input.interact = false; tryInteract(); return; }
+    if (input.interact) {                                // ✋ : parler / fouiller… sinon coup de bouclier
+      input.interact = false;
+      if (tryInteract() !== false) return;
+      coupBouclier();
+    }
     if (player.cd > 0) player.cd = Math.max(0, player.cd - dt);
     if (input.skill) { input.skill = false; useSkill(); }
 
     // attaque : combo de 3 coups (js/chevalier.js) ; le bouton maintenu enchaîne les coups
     const W = curWeapon();
     const an = player.an;
-    if (atkHeld) input.attack = true;
-    if (input.attack) player.atkBuf = 10;               // appui retenu un instant : l'enchaînement ne rate pas
+    // appui retenu jusqu'à ce que le coup en cours soit fini : un appui pendant un coup ne se perd plus
+    if (input.attack) player.atkBuf = Math.max(12, (player.attack || 0) + 8);
     input.attack = false;
     if (player.atkBuf > 0) player.atkBuf -= dt;
     {
       const G0 = player.attack > 0 ? Chevalier.geste(W.forme, player.step) : null;
       const p0 = player.attack > 0 ? 1 - player.attack / player.atkLen : 1;
-      const libre = player.spin <= 0 && player.dash <= 0 && an.mortT < 0 &&
+      const libre = player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && an.mortT < 0 &&
         (player.attack <= 0 || p0 >= G0.cles[G0.cles.length - 1].t);   // on peut enchaîner dès l'accompagnement fini
       if (player.atkBuf > 0 && libre) {
         player.atkBuf = 0;
         const suite = player.attack > 0 || time - player.atkFin < 16;
-        const step = suite && player.step > 0 && player.step < 3 ? player.step + 1 : 1;
+        // attaque en courant : lancé à pleine course, il part direct sur le coup final, en ruée
+        const courant = !suite && an.course > 0.55 && an.gait > 0.6;
+        const step = courant ? 3 : suite && player.step > 0 && player.step < 3 ? player.step + 1 : 1;
+        player.courant = courant;
         let a = an.faceA;
         if (input.mx * input.mx + input.my * input.my > 0.04) a = Math.atan2(input.my, input.mx);
         a = viserEnnemi(a);
@@ -1698,7 +1816,12 @@
       const G = Chevalier.geste(W.forme, player.step), p = 1 - player.attack / player.atkLen;
       const ux = Math.cos(player.attackA), uy = Math.sin(player.attackA);
       // la fente : un pas en avant au moment où le coup part
-      if (!player.fente && p >= G.cles[0].t) { player.fente = true; Chevalier.pousser(an, ux * G.fente * 0.6, uy * G.fente * 0.6); }
+      if (!player.fente && p >= G.cles[0].t) {
+        player.fente = true;
+        const f = G.fente * (player.courant ? 1.9 : 0.6);
+        Chevalier.pousser(an, ux * f, uy * f);
+        if (player.courant) { burst(player.x - ux * 4, player.y + 3, "elan"); player.iframe = Math.max(player.iframe, 10); }
+      }
       // coup par-dessus la tête (hache, marteau) : la lame frappe le sol
       if (G.impact && !player.smashed && p > G.impact) {
         player.smashed = true; shake = Math.max(shake, W.forme === "marteau" ? 5 : 3);
@@ -1706,15 +1829,28 @@
       }
       if (player.attack <= 0) player.atkFin = time;
     }
+    // attaque chargée : ⚔️ tenu (une fois le coup fini) → l'épée s'arme ; relâché chargé → grand tourbillon
+    const tenu = atkHeld || keys["j"] || keys[" "];
+    if (tenu && player.attack <= 0 && player.spin <= 0 && player.dash <= 0 && player.bash <= 0 && player.atkBuf <= 0 && an.mortT < 0) {
+      const avant = player.charge;
+      player.charge += dt;
+      if (avant < CHARGE && player.charge >= CHARGE) { burst(player.x, player.y - 4, "charge"); shake = Math.max(shake, 1.2); }
+    } else if (!tenu) {
+      if (player.charge >= CHARGE) coupCharge();
+      player.charge = 0;
+    }
+    if (player.bashCd > 0) player.bashCd -= dt;
+    if (player.bash > 0) player.bash = Math.max(0, player.bash - dt);
     if (player.spin > 0) {
       player.spin = Math.max(0, player.spin - dt);
+      if (player.spin <= 0) player.spinFort = false;
       player.dir = ["down", "left", "up", "right"][(((24 - player.spin) / 3) | 0) % 4];
     }
 
     // déplacement : élan, marche / course, demi-tour (js/chevalier.js)
     const mvx = input.mx, mvy = input.my;
     const enCoup = player.attack > 0;
-    const vo = Chevalier.deplacer(an, mvx, mvy, { vitesse: 1 + bonus("vitesse"), lent: enCoup ? 0.3 : 1, bloque: player.dash > 0 || an.mortT >= 0 }, dt);
+    const vo = Chevalier.deplacer(an, mvx, mvy, { vitesse: 1 + bonus("vitesse"), lent: enCoup ? 0.3 : player.charge > 0 ? 0.45 : player.bash > 0 ? 0.2 : 1, bloque: player.dash > 0 || an.mortT >= 0 }, dt);
     const x0 = player.x, y0 = player.y;
     if (player.dash > 0) {
       player.dash = Math.max(0, player.dash - dt);
@@ -1733,8 +1869,8 @@
       player.kb.x *= decay; player.kb.y *= decay;
     }
     Chevalier.animer(an, rdx, rdy, dt, {
-      viser: enCoup ? player.attackA : null,
-      occupe: enCoup || player.spin > 0 || player.dash > 0,
+      viser: enCoup ? player.attackA : player.bash > 0 ? player.bashA : null,
+      occupe: enCoup || player.spin > 0 || player.dash > 0 || player.bash > 0 || player.charge > 0,
       pousse: mvx * mvx + mvy * mvy > 0.02,
     });
     if (player.spin > 0) an.dir = player.dir;
@@ -1806,6 +1942,27 @@
       burst(player.x, player.y, "cri"); shake = Math.max(shake, 4);
     },
   };
+  // ---------------------------------------------------------------- coups spéciaux
+  const CHARGE = 36;          // images à tenir ⚔️ (après le coup) pour charger
+  const BASH = 20;            // durée du coup de bouclier
+  const LAME_ECHELLE = 1.3;   // armes dessinées plus grandes que leur portée de base (lisibles au doigt)
+  // couleur de la traînée selon l'arme (r,g,b)
+  const TRAINEE = { epee: "250,244,226", hache: "255,196,130", lance: "200,232,250", marteau: "255,214,160" };
+  function coupCharge() {
+    player.spin = 24; player.spinFort = true; player.swing++;
+    player.iframe = Math.max(player.iframe, 16);
+    shake = Math.max(shake, 3.2); hitStop = 2;
+    burst(player.x, player.y, "tourbillon");
+  }
+  function coupBouclier() {
+    if (player.bashCd > 0 || player.bash > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0 || player.an.mortT >= 0) return;
+    let a = player.an.faceA;
+    if (input.mx * input.mx + input.my * input.my > 0.04) a = Math.atan2(input.my, input.mx);
+    a = viserEnnemi(a);
+    player.bashA = a; player.bash = BASH; player.bashCd = 42; player.swing++;
+    player.charge = 0;
+    Chevalier.pousser(player.an, Math.cos(a) * 1.4, Math.sin(a) * 1.4);
+  }
   function useSkill() {
     const c = R.competences[player.comp];
     if (!c || player.cd > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0) return;
@@ -1849,7 +2006,11 @@
         }
       }
     }
-    if (player.spin > 0 && player.spin < 21) boxes.push({ x: player.x, y: player.y, r: 24, round: true });
+    if (player.spin > 0 && player.spin < 21) boxes.push({ x: player.x, y: player.y, r: player.spinFort ? 34 : 24, round: true, fort: player.spinFort });
+    if (player.bash > BASH * 0.35 && player.bash < BASH * 0.8) {
+      const d = { x: Math.cos(player.bashA), y: Math.sin(player.bashA) };
+      boxes.push({ x: player.x + d.x * 10, y: player.y + d.y * 10, r: 12, bouclier: true });
+    }
     if (player.dash > 0) boxes.push({ x: player.x, y: player.y, r: 12, round: true });
     return boxes;
   }
@@ -1857,8 +2018,10 @@
   function hitEnemy(e, b) {
     const W = curWeapon();
     let dmg = weaponDmg();
-    if (b.round) { const c = R.competences[player.comp]; dmg = Math.max(1, dmg + ((c && c.degats) || 0) - 1); }
-    const final = !b.round && player.step === 3;            // 3e coup du combo : plus fort, repousse plus loin
+    if (b.fort) dmg = dmg * 2;
+    else if (b.round) { const c = R.competences[player.comp]; dmg = Math.max(1, dmg + ((c && c.degats) || 0) - 1); }
+    if (b.bouclier) dmg = 1;
+    const final = !b.round && !b.bouclier && player.step === 3;            // 3e coup du combo : plus fort, repousse plus loin
     if (final) dmg = Math.ceil(dmg * 1.5);
     dmg += bonusBestiaire(e.type);
     const crit = Math.random() < bonus("crit");
@@ -1868,8 +2031,11 @@
     e.flash = 10;
     let nx, ny;
     if (b.round) { const a = Math.atan2(e.y - player.y, e.x - player.x); nx = Math.cos(a); ny = Math.sin(a); }
+    else if (b.bouclier) { nx = Math.cos(player.bashA); ny = Math.sin(player.bashA); }
     else { nx = Math.cos(player.attackA); ny = Math.sin(player.attackA); }
-    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" ? 0 : 1) * (final ? 1.6 : 1);
+    const k = W.recul * (e.def.boss ? 0.3 : 1) * (e.ch.st === "dash" && !b.bouclier ? 0 : 1) * (final ? 1.6 : 1) * (b.fort ? 1.8 : 1) * (b.bouclier ? 2.2 : 1);
+    if (b.bouclier) burst(e.x - nx * e.r * 0.5, e.y - ny * e.r * 0.5, "bouclier");
+    if (b.bouclier && !e.def.boss) { e.stun = Math.max(e.stun, 55); if (e.ch.st === "dash" || e.ch.st === "windup") { e.ch.st = "idle"; e.ch.t = 60; } }
     e.hitT = 0; e.hitA = Math.atan2(ny, nx);                  // réaction au coup (drawEnemy)
     finAssaut(e);
     e.kb.x = nx * k; e.kb.y = ny * k;
@@ -2489,15 +2655,26 @@
 
     // ---- traînée de la lame (ruban qui s'estompe)
     const tr = an.trail;
+    const TC = player.spinFort ? "255,226,150" : TRAINEE[W.forme] || TRAINEE.epee;
     if (tr.length > 1) {
-      for (let i = 1; i < tr.length; i++) {
+      const n = tr.length;
+      for (let i = 1; i < n; i++) {
         const a = tr[i - 1], b = tr[i];
-        const k = Math.max(0, 1 - b.age / 9);
-        ctx.fillStyle = "rgba(255,248,224," + (0.42 * k).toFixed(3) + ")";
+        // s'estompe avec l'âge ET vers la queue de l'arc (le bout récent est le plus vif)
+        const k = Math.max(0, 1 - b.age / 12) * (0.35 + 0.65 * (i / (n - 1)));
+        ctx.fillStyle = "rgba(" + TC + "," + (0.5 * k).toFixed(3) + ")";
         ctx.beginPath();
         ctx.moveTo(px(a.bx), py(a.by)); ctx.lineTo(px(a.tx), py(a.ty));
         ctx.lineTo(px(b.tx), py(b.ty)); ctx.lineTo(px(b.bx), py(b.by));
         ctx.closePath(); ctx.fill();
+      }
+      // le fil lumineux de la pointe
+      ctx.lineCap = "round"; ctx.lineJoin = "round";
+      for (let i = 1; i < n; i++) {
+        const a = tr[i - 1], b = tr[i];
+        const k = Math.max(0, 1 - b.age / 12) * (i / (n - 1));
+        ctx.strokeStyle = "rgba(255,252,240," + (0.85 * k).toFixed(3) + ")"; ctx.lineWidth = 0.6 + 1.1 * k;
+        ctx.beginPath(); ctx.moveTo(px(a.tx), py(a.ty)); ctx.lineTo(px(b.tx), py(b.ty)); ctx.stroke();
       }
     }
 
@@ -2510,25 +2687,61 @@
     pose.flash = hurtTint;
     const info = Persos.preparer(lookChevalier, pose, DPR, x, y + 9);
     const m = info.mains[P.arme.main] || { x, y };
+    const mg = P.bouclier > 0 ? info.mains[-P.arme.main] : null;
+    if (mg && an.dir === "up") drawBouclier(mg);
     if (!P.arme.devant) drawArme(m);
     Persos.poser(ctx, x, y + 9, pose);
     if (P.arme.devant) drawArme(m);
+    if (mg && an.dir !== "up") drawBouclier(mg);
     ctx.restore();
     return info;
 
     function drawArme(m) {
       const [cLit, cMid, cDark] = W.couleurs || [COL.steelLit, COL.steel, COL.steelDark];
-      const len = (W.lame || 12) * P.arme.court;
-      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(P.arme.ang);
+      const len = (W.lame || 12) * LAME_ECHELLE * P.arme.court;
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(P.arme.ang); ctx.scale(1, 1.25);
+      // contour sombre (comme les personnages) : l'arme se détache du sol, même en bois
+      for (const [ox, oy] of [[0.7, 0], [-0.7, 0], [0, 0.6], [0, -0.6]]) {
+        ctx.save(); ctx.translate(ox, oy); drawWeaponShape(W, len, cLit, cMid, cDark, !P.arme.actif, true); ctx.restore();
+      }
       drawWeaponShape(W, len, cLit, cMid, cDark, !P.arme.actif);
       ctx.restore();
-      // mémorise la lame pendant la frappe (pour la traînée)
-      if ((P.arme.actif || player.spin > 0) && state === "play") {
-        const ux = Math.cos(P.arme.ang), uy = Math.sin(P.arme.ang);
-        const last = tr[tr.length - 1];
-        const tip = { tx: m.x + ux * (len + 1) + cam.x, ty: m.y + uy * (len + 1) + cam.y, bx: m.x + ux * len * 0.3 + cam.x, by: m.y + uy * len * 0.3 + cam.y, age: 0 };
-        if (!last || Math.hypot(last.tx - tip.tx, last.ty - tip.ty) > 0.8) { tr.push(tip); if (tr.length > 8) tr.shift(); }
+      const ux = Math.cos(P.arme.ang), uy = Math.sin(P.arme.ang);
+      // épée qui se charge : la pointe s'allume, puis pulse une fois prête
+      if (player.charge > 0 && state === "play") {
+        const plein = player.charge >= CHARGE, k = Math.min(1, player.charge / CHARGE);
+        const tx = m.x + ux * len, ty = m.y + uy * len;
+        const r = 3 + k * 5 + (plein ? Math.sin(time * 0.4) * 1.5 : 0);
+        ctx.save(); ctx.globalCompositeOperation = "lighter";
+        const g = ctx.createRadialGradient(tx, ty, 0.5, tx, ty, r);
+        g.addColorStop(0, "rgba(255,244,200," + (0.35 + 0.5 * k).toFixed(3) + ")"); g.addColorStop(1, "rgba(255,200,90,0)");
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(tx, ty, r, 0, 7); ctx.fill();
+        ctx.restore();
+        if (plein && ((time | 0) % 5 === 0)) fx.push({ kind: "star", x: tx + cam.x + (Math.random() - 0.5) * 6, y: ty + cam.y + 4 + (Math.random() - 0.5) * 6, vx: (Math.random() - 0.5) * 0.4, vy: -0.4 - Math.random() * 0.4, life: 22, max: 22, c: "#ffe08a" });
       }
+      // mémorise la lame pendant tout le geste (pour la traînée en arc)
+      const G = P.arme.G, cl = G && G.cles;
+      const enGeste = cl && P.arme.p >= cl[0].t - 0.04 && P.arme.p <= cl[cl.length - 1].t + 0.04;
+      if ((enGeste || player.spin > 0) && state === "play") {
+        const last = tr[tr.length - 1];
+        const base = W.forme === "hache" || W.forme === "marteau" ? 0.45 : 0.18;
+        const tip = { tx: m.x + ux * (len + 1.5) + cam.x, ty: m.y + uy * (len + 1.5) + cam.y, bx: m.x + ux * len * base + cam.x, by: m.y + uy * len * base + cam.y, age: 0 };
+        if (!last || Math.hypot(last.tx - tip.tx, last.ty - tip.ty) > 0.7) { tr.push(tip); if (tr.length > 16) tr.shift(); }
+      }
+    }
+    function drawBouclier(h) {
+      // écu aux couleurs du tabard, tenu devant le bras gauche
+      const k = P.bouclier, a = player.bashA;
+      const cx = h.x + Math.cos(a) * 2 * k, cy = h.y + Math.sin(a) * 1.4 * k;
+      const tab = (lookChevalier && lookChevalier.tabard) || "#34859d";
+      ctx.save(); ctx.translate(cx, cy); ctx.scale(0.75 + 0.25 * k, 0.75 + 0.25 * k);
+      const ecu = () => { ctx.beginPath(); ctx.moveTo(-4.2, -5); ctx.lineTo(4.2, -5); ctx.lineTo(4.2, 0.5); ctx.quadraticCurveTo(4, 4.6, 0, 6.8); ctx.quadraticCurveTo(-4, 4.6, -4.2, 0.5); ctx.closePath(); };
+      ctx.fillStyle = "#1f0e1c"; ctx.save(); ctx.scale(1.18, 1.14); ecu(); ctx.fill(); ctx.restore();
+      ctx.fillStyle = "#c9c2b8"; ecu(); ctx.fill();
+      ctx.fillStyle = tab; ctx.save(); ctx.scale(0.78, 0.78); ecu(); ctx.fill(); ctx.restore();
+      ctx.fillStyle = "#e4b43a"; ctx.fillRect(-0.6, -3.4, 1.2, 6.4); ctx.fillRect(-2.6, -1.4, 5.2, 1.2);
+      ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fillRect(-3.4, -4.2, 2.2, 0.8);
+      ctx.restore();
     }
   }
   function roundRectP(x, y, w, h, r) {
@@ -2542,37 +2755,40 @@
   }
 
   // arme dessinée le long de l'axe +x, la main du chevalier à l'origine
-  function drawWeaponShape(W, len, lit, mid, dark, resting) {
-    const gc = W.garde || "#b98f45";
+  function drawWeaponShape(W, len, lit, mid, dark, resting, silh) {
+    // silh : même forme, tout en sombre (sert de contour)
+    const C = silh ? () => "#1f0e1c" : (c) => c;
+    const H = silh ? () => "#1f0e1c" : lgH, V = silh ? () => "#1f0e1c" : lgV;
+    const gc = C(W.garde || "#b98f45");
     if (W.forme === "epee") {
-      ctx.fillStyle = lgH(0, len, 0, lit, mid, dark);
+      ctx.fillStyle = H(0, len, 0, lit, mid, dark);
       ctx.beginPath();
       ctx.moveTo(0, -1.6); ctx.lineTo(len - 2, -1.6); ctx.lineTo(len + 0.5, 0); ctx.lineTo(len - 2, 1.6); ctx.lineTo(0, 1.6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,.35)"; ctx.fillRect(1, -1.2, len - 4, 0.7);
+      ctx.fillStyle = C("rgba(255,255,255,.35)"); ctx.fillRect(1, -1.2, len - 4, 0.7);
       ctx.fillStyle = gc; roundRectP(-2, -2.6, 3.2, 5.2, 1.2); ctx.fill();
-      ctx.fillStyle = "#4a3320"; roundRectP(-5, -1, 3.4, 2, 0.8); ctx.fill();
+      ctx.fillStyle = C("#4a3320"); roundRectP(-5, -1, 3.4, 2, 0.8); ctx.fill();
     } else if (W.forme === "hache") {
-      ctx.fillStyle = lgH(-3, len, 0, "#8a6a3e", gc, "#3a2616");
+      ctx.fillStyle = H(-3, len, 0, "#8a6a3e", gc, "#3a2616");
       roundRectP(-3, -1, len + 3, 2, 1); ctx.fill();
       const hx = len - 5;
-      ctx.fillStyle = lgV(0, -7, 2, lit, mid, dark);
+      ctx.fillStyle = V(0, -7, 2, lit, mid, dark);
       ctx.beginPath();
       ctx.moveTo(hx, -1); ctx.lineTo(hx - 1.5, -6.5); ctx.quadraticCurveTo(hx + 3.5, -8.5, hx + 7, -5.5); ctx.lineTo(hx + 4.5, -1); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 0.8;
+      ctx.strokeStyle = C("rgba(255,255,255,.55)"); ctx.lineWidth = 0.8;
       ctx.beginPath(); ctx.moveTo(hx - 1.2, -6.3); ctx.quadraticCurveTo(hx + 3.5, -8.2, hx + 6.6, -5.6); ctx.stroke();
     } else if (W.forme === "lance") {
-      ctx.fillStyle = lgV(0, -1, 1, "#9a7448", gc, "#3a2616");
+      ctx.fillStyle = V(0, -1, 1, "#9a7448", gc, "#3a2616");
       roundRectP(-4, -0.9, len, 1.8, 0.8); ctx.fill();
-      ctx.fillStyle = lgH(len - 4, len + 6, 0, lit, mid, dark);
+      ctx.fillStyle = H(len - 4, len + 6, 0, lit, mid, dark);
       ctx.beginPath(); ctx.moveTo(len - 4, -2.4); ctx.lineTo(len + 6, 0); ctx.lineTo(len - 4, 2.4); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = "#7c3d38"; ctx.fillRect(len - 6, -1.6, 2, 3.2);
+      ctx.fillStyle = C("#7c3d38"); ctx.fillRect(len - 6, -1.6, 2, 3.2);
     } else if (W.forme === "marteau") {
-      ctx.fillStyle = lgV(0, -1, 1, "#9a7448", gc, "#3a2616");
+      ctx.fillStyle = V(0, -1, 1, "#9a7448", gc, "#3a2616");
       roundRectP(-3, -1, len, 2, 1); ctx.fill();
-      ctx.fillStyle = lgH(len - 6, len + 2, 0, lit, mid, dark);
+      ctx.fillStyle = H(len - 6, len + 2, 0, lit, mid, dark);
       roundRectP(len - 6, -5, 8, 10, 1.6); ctx.fill();
-      ctx.fillStyle = "rgba(255,255,255,.25)"; ctx.fillRect(len - 5, -4.4, 1.4, 8.8);
-      ctx.strokeStyle = "rgba(20,16,12,.5)"; ctx.lineWidth = 0.8; ctx.strokeRect(len - 6, -1.2, 8, 2.4);
+      ctx.fillStyle = C("rgba(255,255,255,.25)"); ctx.fillRect(len - 5, -4.4, 1.4, 8.8);
+      ctx.strokeStyle = C("rgba(20,16,12,.5)"); ctx.lineWidth = 0.8; ctx.strokeRect(len - 6, -1.2, 8, 2.4);
     }
   }
 
@@ -3142,6 +3358,10 @@
       case "cri": ring("240,236,220", 80, 3, 30); ring("240,236,220", 50, 2, 22); break;
       case "souffle": ring("255,250,235", 26, 2, 14); break;
       case "impact": ring("200,180,140", 22, 2, 16); puff(8, "170,150,120", 1.3, 4); break;
+      case "charge": ring("255,226,140", 16, 1.5, 12); stars(8, "#ffe08a", 0.8); break;
+      case "tourbillon": ring("255,240,200", 38, 2.5, 16); ring("255,214,120", 24, 1.5, 12); puff(6, "190,170,130", 1.4, 4); break;
+      case "elan": puff(5, "180,160,125", 0.9, 3.5); break;
+      case "bouclier": ring("230,230,240", 14, 1.5, 10); stars(5, "#f4f0e0", 0.4); break;
       case "poussiere1": puff(1, "180,160,125", 0.4, 3); break;
       case "feuilles":
         for (let i = 0; i < 30; i++) { const a = R2() * 6.28, v = 0.5 + R2() * 2; fx.push({ kind: "leaf", x: x + (R2() - 0.5) * 10, y: y - 8 + (R2() - 0.5) * 14, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 0.5, rot: R2() * 6, vr: (R2() - 0.5) * 0.3, life: 90 + R2() * 60, max: 150, c: ["#4a3a22", "#6a5a2a", "#3a2e1e", "#7a6a3a"][i % 4] }); }
@@ -3588,7 +3808,7 @@
       attack() { input.attack = true; },
       interact() { input.interact = true; },
       skill() { input.skill = true; },
-      face(d) { player.dir = d; },
+      face(d) { player.dir = d; if (player.an) { player.an.dir = d; player.an.faceA = Chevalier.ANG[d] || player.an.faceA; } },
       teleport(id, tx, ty) { enterMap(id, tx, ty); },
       skip() { // termine le script en cours (choix : prend le 1er)
         let guard = 0;

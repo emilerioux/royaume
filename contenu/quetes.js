@@ -11,6 +11,8 @@
    donneObjet: objet remis en acceptant · garderObjet : ne pas reprendre l'objet trouvé à la fin
    recompense: { or, xp, objet, arme, competence, coeur }
    offre / encours / fin / apres : scripts (voir CONTENU.md)
+   refus  : ce que dit le PNJ si on répond « Plus tard » (défaut : « Pas de souci… »)
+   rappel : ce qu'il dit quand il repropose une quête remise à plus tard (défaut : « Alors ? Tu t'en charges ? »)
    surAccepte(S) / surFin(S) : action quand on accepte / quand elle se termine
    Quête lancée par l'histoire (pas offerte par un PNJ) : dispo: () => false, puis S.commencer(id).
    Sans donneur ni rendre, elle se termine toute seule dès que l'objectif est atteint.
@@ -91,7 +93,7 @@
     ],
     apres: [
       { titre: "Fin du chapitre 1", sous: "Bonrepos garde ses secrets. La clairière t'attend." },
-      // le chapitre 2 commence tout seul (événement « debutCh2 », contenu/histoire.js)
+      // le chapitre 2 commence quand on accepte « Le sentier des gardiens » (Gaspard), à son rythme
     ],
   });
 
@@ -153,12 +155,11 @@
 
   // ================================================== CHAPITRE 2 — principales
   const nar = (t) => ({ n: "", t });
-  const ch2 = (S) => S.chapitre() >= 2;
 
   R.quete({
     id: "sentier", nom: "Le sentier des gardiens", type: "principale", chapitre: 2,
     resume: "L'amulette tire vers l'est. Derrière le chantier de Gaspard, un vieux chêne mort barre l'ancien sentier des gardiens.",
-    donneur: "gaspard", dispo: ch2,
+    donneur: "gaspard", dispo: (S) => S.quete("amulette") === "done",
     objectif: { drapeau: "chenePret" },
     suivi: "Suivre l'amulette jusqu'au chêne mort (à l'est du chantier)",
     recompense: { xp: 40 },
@@ -170,6 +171,18 @@
       "…mais ma hache rebondit dessus. Comme sur de la pierre.",
       "Va voir avec ta breloque. Mon grand-père disait qu'elle « reconnaît » les gardiens.",
     ],
+    refus: ["Comme tu veux. Le chêne bougera pas d'ici, lui."],
+    rappel: ["Toujours d'accord pour le chêne mort ? L'amulette chauffe encore, je parie."],
+    // le chapitre 2 commence quand on accepte (jamais tout seul)
+    surAccepte: (S) => {
+      if (S.chapitre() >= 2) return;
+      S.chapitre(2);
+      S.jouer([
+        { titre: "Chapitre 2", sous: "La clairière de la pierre" },
+        nar("L'amulette bat contre ta poitrine, tiède, comme un second cœur."),
+        nar("Elle tire vers l'est. Vers le vieux chêne mort, derrière les bûches de Gaspard."),
+      ]);
+    },
     encours: ["Le chêne mort, juste là, à l'est. Approche-toi avec l'amulette."],
     fin: [
       "Bouge pas.",

@@ -14,6 +14,13 @@
 > **deux choix** (dire ou taire à l'Ancien ce qu'on a vu ; tirer l'épée une 2ᵉ fois ou la lâcher) ·
 > les **quêtes secondaires sont disponibles n'importe quand** (pas liées à un chapitre), avec des
 > **difficultés et des récompenses variées** (★ à ★★★ dans le journal).
+>
+> **Décisions d'Emile (2026-12-16), rythme :** l'histoire se suit **à son rythme**, jamais forcée.
+> Un bouton **📜 Quêtes** en haut ouvre une page à part (Histoire / Secondaires, à qui parler, où
+> aller) ; on **choisit la quête suivie** (affichée en haut de l'écran) ; un PNJ propose une quête
+> avec **« Accepter » / « Plus tard »** (refusée = reste dans « À prendre ») ; les scènes d'histoire
+> ne se lancent plus toutes seules (ex. le chapitre 2 attend qu'on aille voir Gaspard). À coder
+> **après** le travail en cours sur les niveaux et talents (moteur + écran).
 
 ## Où on en est
 
@@ -114,8 +121,9 @@ Chaque arme a **3 niveaux d'amélioration** chez Odon puis chez Brune (matériau
   **Les dettes d'Odon** (récupérer une marchandise volée).
 
 ### Chapitre 2 : La clairière de la pierre
-Le chapitre s'ouvre tout seul quand le chapitre 1 se termine (carton « Chapitre 2 ») : cette
-nuit-là, l'amulette ne refroidit pas, elle bat comme un second cœur et tire vers l'est.
+Après le chapitre 1, Gaspard propose **Le sentier des gardiens** ; le chapitre s'ouvre quand on
+l'accepte (carton « Chapitre 2 »), quand le joueur le veut : l'amulette ne refroidit pas, elle bat
+comme un second cœur et tire vers l'est.
 
 1. **Le sentier des gardiens** (Gaspard). « Elle chauffe, hein ? » Derrière son chantier, à l'est,
    un **vieux chêne mort** barre l'ancien sentier des gardiens. Il est tombé l'hiver où Aldric a
