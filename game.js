@@ -1771,6 +1771,7 @@
     if (lvlQueue.length && !trans) { afficherNiveau(); return; }
     verifierLieux(dt);
     regenHorsCombat(dt);
+    majIconeB(dt);
     if (input.interact) {                                // ✋ : parler / fouiller… sinon coup de bouclier
       input.interact = false;
       if (tryInteract() !== false) return;
@@ -1945,7 +1946,7 @@
   // ---------------------------------------------------------------- coups spéciaux
   const CHARGE = 36;          // images à tenir ⚔️ (après le coup) pour charger
   const BASH = 20;            // durée du coup de bouclier
-  const LAME_ECHELLE = 1.3;   // armes dessinées plus grandes que leur portée de base (lisibles au doigt)
+  const LAME_ECHELLE = 0.85;  // taille réaliste : l'épée va de la hanche au sol, le marteau reste plus petit que le torse
   // couleur de la traînée selon l'arme (r,g,b)
   const TRAINEE = { epee: "250,244,226", hache: "255,196,130", lance: "200,232,250", marteau: "255,214,160" };
   function coupCharge() {
@@ -1953,6 +1954,24 @@
     player.iframe = Math.max(player.iframe, 16);
     shake = Math.max(shake, 3.2); hitStop = 2;
     burst(player.x, player.y, "tourbillon");
+  }
+  // ✋ devient 🛡️ quand il n'y a personne à qui parler ni rien à fouiller
+  let iconeB = "", iconeT = 0;
+  function majIconeB(dt) {
+    if ((iconeT -= dt) > 0) return;
+    iconeT = 8;
+    let proche = !!feuProche();
+    for (const n of curNpcs) {
+      if (proche) break;
+      if (n.def.muet) continue;
+      if ((n.x * TILE + TILE / 2 - player.x) ** 2 + (n.y * TILE + TILE / 2 - player.y) ** 2 < 24 * 24) proche = true;
+    }
+    if (!proche) {
+      const ft = facingTile(), key = ft.x + "," + ft.y;
+      proche = !!(map.signs[key] || map.wells.includes(key) || (map.coffres && map.coffres[key]));
+    }
+    const ic = proche ? "✋" : "🛡️";
+    if (ic !== iconeB) { iconeB = ic; btnB.textContent = ic; btnB.setAttribute("aria-label", proche ? "Parler / fouiller" : "Coup de bouclier"); }
   }
   function coupBouclier() {
     if (player.bashCd > 0 || player.bash > 0 || player.attack > 0 || player.spin > 0 || player.dash > 0 || player.an.mortT >= 0) return;
@@ -2629,6 +2648,9 @@
     const ifr = player.iframe;
     const hurtTint = an.mortT < 0 && ifr < 100 && (ifr > 44 || (ifr <= 39 && ifr > 34));
     const W = curWeapon();
+    // l'arme n'est en main que pendant le combat ; sinon elle est rangée dans le dos
+    const enMain = player.attack > 0 || player.spin > 0 || player.charge > 0 || player.dash > 0 || an.mortT >= 0 || time - player.atkFin < 70;
+    player.rengaine = !enMain;
     const P = Chevalier.pose(player, W.forme, time);
     const x = px(player.x), y = py(player.y);
 
@@ -2656,27 +2678,7 @@
     // ---- traînée de la lame (ruban qui s'estompe)
     const tr = an.trail;
     const TC = player.spinFort ? "255,226,150" : TRAINEE[W.forme] || TRAINEE.epee;
-    if (tr.length > 1) {
-      const n = tr.length;
-      for (let i = 1; i < n; i++) {
-        const a = tr[i - 1], b = tr[i];
-        // s'estompe avec l'âge ET vers la queue de l'arc (le bout récent est le plus vif)
-        const k = Math.max(0, 1 - b.age / 12) * (0.35 + 0.65 * (i / (n - 1)));
-        ctx.fillStyle = "rgba(" + TC + "," + (0.5 * k).toFixed(3) + ")";
-        ctx.beginPath();
-        ctx.moveTo(px(a.bx), py(a.by)); ctx.lineTo(px(a.tx), py(a.ty));
-        ctx.lineTo(px(b.tx), py(b.ty)); ctx.lineTo(px(b.bx), py(b.by));
-        ctx.closePath(); ctx.fill();
-      }
-      // le fil lumineux de la pointe
-      ctx.lineCap = "round"; ctx.lineJoin = "round";
-      for (let i = 1; i < n; i++) {
-        const a = tr[i - 1], b = tr[i];
-        const k = Math.max(0, 1 - b.age / 12) * (i / (n - 1));
-        ctx.strokeStyle = "rgba(255,252,240," + (0.85 * k).toFixed(3) + ")"; ctx.lineWidth = 0.6 + 1.1 * k;
-        ctx.beginPath(); ctx.moveTo(px(a.tx), py(a.ty)); ctx.lineTo(px(b.tx), py(b.ty)); ctx.stroke();
-      }
-    }
+    if (tr.length > 1) drawCroissant(tr, TC);
 
     // ---- corps (js/persos.js) et épée, devant ou derrière selon sa profondeur
     ctx.save();
@@ -2689,9 +2691,11 @@
     const m = info.mains[P.arme.main] || { x, y };
     const mg = P.bouclier > 0 ? info.mains[-P.arme.main] : null;
     if (mg && an.dir === "up") drawBouclier(mg);
-    if (!P.arme.devant) drawArme(m);
+    if (enMain && !P.arme.devant) drawArme(m);
+    if (!enMain && an.dir !== "up") drawDos(info);
     Persos.poser(ctx, x, y + 9, pose);
-    if (P.arme.devant) drawArme(m);
+    if (enMain && P.arme.devant) drawArme(m);
+    if (!enMain && an.dir === "up") drawDos(info);
     if (mg && an.dir !== "up") drawBouclier(mg);
     ctx.restore();
     return info;
@@ -2699,12 +2703,8 @@
     function drawArme(m) {
       const [cLit, cMid, cDark] = W.couleurs || [COL.steelLit, COL.steel, COL.steelDark];
       const len = (W.lame || 12) * LAME_ECHELLE * P.arme.court;
-      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(P.arme.ang); ctx.scale(1, 1.25);
-      // contour sombre (comme les personnages) : l'arme se détache du sol, même en bois
-      for (const [ox, oy] of [[0.7, 0], [-0.7, 0], [0, 0.6], [0, -0.6]]) {
-        ctx.save(); ctx.translate(ox, oy); drawWeaponShape(W, len, cLit, cMid, cDark, !P.arme.actif, true); ctx.restore();
-      }
-      drawWeaponShape(W, len, cLit, cMid, cDark, !P.arme.actif);
+      ctx.save(); ctx.translate(m.x, m.y); ctx.rotate(P.arme.ang);
+      dessinerArmeContour(W, len, cLit, cMid, cDark, !P.arme.actif);
       ctx.restore();
       const ux = Math.cos(P.arme.ang), uy = Math.sin(P.arme.ang);
       // épée qui se charge : la pointe s'allume, puis pulse une fois prête
@@ -2725,23 +2725,114 @@
       if ((enGeste || player.spin > 0) && state === "play") {
         const last = tr[tr.length - 1];
         const base = W.forme === "hache" || W.forme === "marteau" ? 0.45 : 0.18;
-        const tip = { tx: m.x + ux * (len + 1.5) + cam.x, ty: m.y + uy * (len + 1.5) + cam.y, bx: m.x + ux * len * base + cam.x, by: m.y + uy * len * base + cam.y, age: 0 };
-        if (!last || Math.hypot(last.tx - tip.tx, last.ty - tip.ty) > 0.7) { tr.push(tip); if (tr.length > 16) tr.shift(); }
+        const tip = { tx: m.x + ux * (len + 1.5) + cam.x, ty: m.y + uy * (len + 1.5) + cam.y, bx: m.x + ux * len * base + cam.x, by: m.y + uy * len * base + cam.y, pvx: player.x, pvy: player.y - 1, age: 0 };
+        if (!last || Math.hypot(last.tx - tip.tx, last.ty - tip.ty) > 0.5) { tr.push(tip); if (tr.length > 20) tr.shift(); }
       }
     }
-    function drawBouclier(h) {
-      // écu aux couleurs du tabard, tenu devant le bras gauche
-      const k = P.bouclier, a = player.bashA;
-      const cx = h.x + Math.cos(a) * 2 * k, cy = h.y + Math.sin(a) * 1.4 * k;
-      const tab = (lookChevalier && lookChevalier.tabard) || "#34859d";
-      ctx.save(); ctx.translate(cx, cy); ctx.scale(0.75 + 0.25 * k, 0.75 + 0.25 * k);
-      const ecu = () => { ctx.beginPath(); ctx.moveTo(-4.2, -5); ctx.lineTo(4.2, -5); ctx.lineTo(4.2, 0.5); ctx.quadraticCurveTo(4, 4.6, 0, 6.8); ctx.quadraticCurveTo(-4, 4.6, -4.2, 0.5); ctx.closePath(); };
-      ctx.fillStyle = "#1f0e1c"; ctx.save(); ctx.scale(1.18, 1.14); ecu(); ctx.fill(); ctx.restore();
-      ctx.fillStyle = "#c9c2b8"; ecu(); ctx.fill();
-      ctx.fillStyle = tab; ctx.save(); ctx.scale(0.78, 0.78); ecu(); ctx.fill(); ctx.restore();
-      ctx.fillStyle = "#e4b43a"; ctx.fillRect(-0.6, -3.4, 1.2, 6.4); ctx.fillRect(-2.6, -1.4, 5.2, 1.2);
-      ctx.fillStyle = "rgba(255,255,255,.3)"; ctx.fillRect(-3.4, -4.2, 2.2, 0.8);
+    // arme rangée dans le dos : l'épée et la lance pointe en bas (poignée au-dessus de l'épaule),
+    // la hache et le marteau tête en haut (la tête dépasse derrière l'épaule)
+    function drawDos(info) {
+      const [cLit, cMid, cDark] = W.couleurs || [COL.steelLit, COL.steel, COL.steelDark];
+      // la rondache, sous l'arme (sauf quand il s'en sert)
+      if (!(P.bouclier > 0)) {
+        const d0 = an.dir, sp = d0 === "left" ? 1 : d0 === "right" ? -1 : 0;
+        const bx = info.tete.x + sp * 3.6, by = info.epaule + 4.2;
+        if (sp) drawRondache(bx, by, 1.7, 5.2, false);
+        else drawRondache(bx, by, 5.4, 5.4, d0 === "up");
+      }
+      const len = (W.lame || 12) * LAME_ECHELLE;
+      const cx = info.tete.x, ep = info.epaule;
+      const d = an.dir, cote = d === "down" ? 1 : d === "up" ? -1 : d === "right" ? -1 : 1;   // côté de la poignée
+      const lourd = W.forme === "hache" || W.forme === "marteau";
+      const prof = d === "left" || d === "right";
+      let gx, gy, ang;
+      if (!lourd && W.forme !== "lance") {          // épée : poignée au-dessus de l'épaule, fourreau en travers du dos
+        gx = cx + cote * (prof ? 2.4 : 3.8); gy = ep - 3.4; ang = Math.PI / 2 + cote * (prof ? 0.35 : 0.75);
+      } else if (W.forme === "lance") {             // lance : pointe en haut, au-dessus de la tête
+        gx = cx - cote * (prof ? 0.6 : 1); gy = ep + 10; ang = -Math.PI / 2 - cote * (prof ? 0.12 : 0.22);
+      } else {                                      // hache, marteau : tête en haut, derrière l'épaule
+        gx = cx - cote * (prof ? 0.8 : 1.5); gy = ep + 7; ang = -Math.PI / 2 - cote * (prof ? 0.16 : 0.28);
+      }
+      ctx.save(); ctx.translate(gx, gy); ctx.rotate(ang);
+      if (W.forme === "epee") {                    // fourreau de cuir, seules la garde et la poignée dépassent
+        const f = (c) => { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(1.2, -1.9); ctx.lineTo(len - 1.5, -1.6); ctx.quadraticCurveTo(len + 0.6, 0, len - 1.5, 1.6); ctx.lineTo(1.2, 1.9); ctx.closePath(); ctx.fill(); };
+        ctx.save(); ctx.scale(1, 1.25); f("rgba(31,14,28,.55)"); ctx.restore();
+        f("#5a3a26");
+        ctx.fillStyle = "rgba(255,230,190,.18)"; ctx.fillRect(2, -1.3, len - 5, 0.6);
+        ctx.fillStyle = "#b98f45"; ctx.fillRect(len - 3.2, -1.7, 1.6, 3.4); ctx.fillRect(1.2, -2, 1.4, 4);
+        ctx.save(); ctx.beginPath(); ctx.rect(-6, -4, 7.4, 8); ctx.clip();
+        dessinerArmeContour(W, len, cLit, cMid, cDark, true);
+        ctx.restore();
+      } else dessinerArmeContour(W, len, cLit, cMid, cDark, true);
+
       ctx.restore();
+    }
+    function drawBouclier(h) {
+      // la rondache sortie du dos, poussée devant au bras gauche
+      const k = P.bouclier, a = player.bashA;
+      const cx = h.x + Math.cos(a) * 2.2 * k, cy = h.y + Math.sin(a) * 1.4 * k;
+      const r = 4.2 + 1.2 * k, face = Math.abs(Math.sin(a));
+      drawRondache(cx, cy, r * (0.38 + 0.62 * face), r, an.dir !== "up");
+    }
+  }
+  // rondache : bois cerclé de fer, deux quartiers aux couleurs du tabard, bosse de fer au centre
+  // (devant = face peinte ; sinon le revers : planches et sangle)
+  function drawRondache(cx, cy, rx, ry, devant) {
+    const tab = (lookChevalier && lookChevalier.tabard) || "#34859d";
+    const ell = (k) => { ctx.beginPath(); ctx.ellipse(cx, cy, rx * k, ry * k, 0, 0, Math.PI * 2); };
+    ctx.fillStyle = "rgba(31,14,28,.6)"; ctx.beginPath(); ctx.ellipse(cx, cy, rx + 0.5, ry + 0.5, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = "#6f7883"; ell(1); ctx.fill();                                   // cercle de fer
+    ctx.fillStyle = "#8a5a34"; ell(0.82); ctx.fill();                               // bois
+    if (devant) {
+      ctx.save(); ell(0.82); ctx.clip();
+      ctx.fillStyle = tab;                                                          // quartiers peints
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx - rx, cy - ry); ctx.lineTo(cx, cy - ry); ctx.closePath(); ctx.fill();
+      ctx.fillRect(cx - rx, cy - ry, rx, ry); ctx.fillRect(cx, cy, rx, ry);
+      ctx.fillStyle = "rgba(31,14,28,.18)"; ctx.fillRect(cx - rx, cy, rx * 2, ry);    // ombre du bas
+      ctx.restore();
+      ctx.fillStyle = "#c9c2b8"; ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(0.6, rx * 0.26), ry * 0.26, 0, 0, 7); ctx.fill();   // bosse
+      ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.fillRect(cx - rx * 0.12, cy - ry * 0.16, Math.max(0.4, rx * 0.12), ry * 0.1);
+    } else {
+      ctx.strokeStyle = "rgba(31,14,28,.3)"; ctx.lineWidth = 0.4;                   // planches
+      for (let i = -1; i <= 1; i++) { ctx.beginPath(); ctx.moveTo(cx + i * rx * 0.32, cy - ry * 0.75); ctx.lineTo(cx + i * rx * 0.32, cy + ry * 0.75); ctx.stroke(); }
+      ctx.fillStyle = "#4a3320"; ctx.fillRect(cx - rx * 0.8, cy - 0.5, rx * 1.6, 1);   // sangle
+    }
+    ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.beginPath(); ctx.ellipse(cx - rx * 0.3, cy - ry * 0.55, rx * 0.35, ry * 0.14, -0.3, 0, 7); ctx.fill();
+  }
+  // traînée : un croissant lisse autour du buste, qui s'estompe vers la queue
+  function drawCroissant(tr, TC) {
+    const SOLP = 0.6, n = tr.length;
+    const pts = [];
+    let prev = null;
+    for (const t of tr) {
+      const dx = t.tx - t.pvx, dy = (t.ty - t.pvy) / SOLP;
+      let a = Math.atan2(dy, dx);
+      if (prev) { while (a - prev.a > Math.PI) a -= Math.PI * 2; while (a - prev.a < -Math.PI) a += Math.PI * 2; }
+      const ri = Math.hypot(t.bx - t.pvx, (t.by - t.pvy) / SOLP);
+      prev = { a, r: Math.hypot(dx, dy), ri: Math.min(ri, Math.hypot(dx, dy) * 0.62), age: t.age };
+      pts.push(prev);
+    }
+    const last = tr[n - 1], cx = px(last.pvx), cy = py(last.pvy);
+    const P2 = (a, r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r * SOLP];
+    const SUB = 5, tot = (n - 1) * SUB;
+    for (let i = 0; i < n - 1; i++) {
+      const A = pts[i], B = pts[i + 1];
+      for (let j = 0; j < SUB; j++) {
+        const u0 = j / SUB, u1 = (j + 1) / SUB;
+        const a0 = A.a + (B.a - A.a) * u0, a1 = A.a + (B.a - A.a) * u1;
+        const r0 = A.r + (B.r - A.r) * u0, r1 = A.r + (B.r - A.r) * u1;
+        const q0 = A.ri + (B.ri - A.ri) * u0, q1 = A.ri + (B.ri - A.ri) * u1;
+        const idx = i * SUB + j + 1;
+        const age = A.age + (B.age - A.age) * u1;
+        const k = Math.max(0, 1 - age / 12) * Math.pow(idx / tot, 1.3);
+        if (k <= 0.01) continue;
+        const o0 = P2(a0, r0), o1 = P2(a1, r1), i0 = P2(a0, q0), i1 = P2(a1, q1);
+        ctx.fillStyle = "rgba(" + TC + "," + (0.55 * k).toFixed(3) + ")";
+        ctx.beginPath(); ctx.moveTo(i0[0], i0[1]); ctx.lineTo(o0[0], o0[1]); ctx.lineTo(o1[0], o1[1]); ctx.lineTo(i1[0], i1[1]); ctx.closePath(); ctx.fill();
+        // bord extérieur : un fil vif
+        ctx.strokeStyle = "rgba(255,252,240," + (0.9 * k).toFixed(3) + ")"; ctx.lineWidth = 0.5 + 0.9 * k; ctx.lineCap = "round";
+        ctx.beginPath(); ctx.moveTo(o0[0], o0[1]); ctx.lineTo(o1[0], o1[1]); ctx.stroke();
+      }
     }
   }
   function roundRectP(x, y, w, h, r) {
@@ -2754,28 +2845,46 @@
     ctx.closePath();
   }
 
+  // arme + contour fin et discret (même finesse que le contour des personnages)
+  function dessinerArmeContour(W, len, lit, mid, dark, resting) {
+    for (const [ox, oy] of [[0.45, 0], [-0.45, 0], [0, 0.4], [0, -0.4]]) {
+      ctx.save(); ctx.translate(ox, oy); drawWeaponShape(W, len, lit, mid, dark, resting, true); ctx.restore();
+    }
+    drawWeaponShape(W, len, lit, mid, dark, resting);
+  }
   // arme dessinée le long de l'axe +x, la main du chevalier à l'origine
   function drawWeaponShape(W, len, lit, mid, dark, resting, silh) {
     // silh : même forme, tout en sombre (sert de contour)
-    const C = silh ? () => "#1f0e1c" : (c) => c;
-    const H = silh ? () => "#1f0e1c" : lgH, V = silh ? () => "#1f0e1c" : lgV;
+    const SIL = "rgba(31,14,28,.5)";
+    const C = silh ? () => SIL : (c) => c;
+    const H = silh ? () => SIL : lgH, V = silh ? () => SIL : lgV;
     const gc = C(W.garde || "#b98f45");
     if (W.forme === "epee") {
-      ctx.fillStyle = H(0, len, 0, lit, mid, dark);
-      ctx.beginPath();
-      ctx.moveTo(0, -1.6); ctx.lineTo(len - 2, -1.6); ctx.lineTo(len + 0.5, 0); ctx.lineTo(len - 2, 1.6); ctx.lineTo(0, 1.6); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = C("rgba(255,255,255,.35)"); ctx.fillRect(1, -1.2, len - 4, 0.7);
-      ctx.fillStyle = gc; roundRectP(-2, -2.6, 3.2, 5.2, 1.2); ctx.fill();
-      ctx.fillStyle = C("#4a3320"); roundRectP(-5, -1, 3.4, 2, 0.8); ctx.fill();
+      // vraie lame d'acier : fine, biseau clair / sombre, gouttière, garde en croix, fusée gainée, pommeau
+      const L = len, w0 = 1.25, w1 = 0.85;
+      ctx.fillStyle = C(mid);
+      ctx.beginPath(); ctx.moveTo(0.3, -w0); ctx.lineTo(L - 2.4, -w1); ctx.lineTo(L + 0.6, 0); ctx.lineTo(L - 2.4, w1); ctx.lineTo(0.3, w0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(lit);                                         // biseau du haut, éclairé
+      ctx.beginPath(); ctx.moveTo(0.3, -w0); ctx.lineTo(L - 2.4, -w1); ctx.lineTo(L + 0.6, 0); ctx.lineTo(0.3, 0); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C(dark);                                        // biseau du bas, dans l'ombre
+      ctx.beginPath(); ctx.moveTo(0.3, w0); ctx.lineTo(L - 2.4, w1); ctx.lineTo(L + 0.6, 0); ctx.lineTo(0.3, 0.35); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = C("rgba(60,66,80,.55)"); ctx.fillRect(0.8, -0.18, L * 0.62, 0.36);   // gouttière
+      ctx.fillStyle = C("rgba(255,255,255,.75)"); ctx.fillRect(L * 0.18, -w0 * 0.72, L * 0.38, 0.32);   // reflet
+      ctx.fillStyle = gc;                                             // garde en croix
+      roundRectP(-0.9, -3.4, 1.3, 6.8, 0.6); ctx.fill();
+      ctx.fillStyle = C("rgba(255,255,255,.35)"); ctx.fillRect(-0.7, -3.1, 0.4, 6.2);
+      ctx.fillStyle = C("#3a2616"); roundRectP(-4.2, -0.8, 3.4, 1.6, 0.6); ctx.fill();   // fusée
+      ctx.fillStyle = C("rgba(255,230,190,.25)"); for (let i = 0; i < 3; i++) ctx.fillRect(-3.9 + i * 1.05, -0.8, 0.35, 1.6);
+      ctx.fillStyle = gc; ctx.beginPath(); ctx.arc(-4.9, 0, 1.05, 0, 7); ctx.fill();      // pommeau
     } else if (W.forme === "hache") {
       ctx.fillStyle = H(-3, len, 0, "#8a6a3e", gc, "#3a2616");
       roundRectP(-3, -1, len + 3, 2, 1); ctx.fill();
       const hx = len - 5;
       ctx.fillStyle = V(0, -7, 2, lit, mid, dark);
       ctx.beginPath();
-      ctx.moveTo(hx, -1); ctx.lineTo(hx - 1.5, -6.5); ctx.quadraticCurveTo(hx + 3.5, -8.5, hx + 7, -5.5); ctx.lineTo(hx + 4.5, -1); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = C("rgba(255,255,255,.55)"); ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(hx - 1.2, -6.3); ctx.quadraticCurveTo(hx + 3.5, -8.2, hx + 6.6, -5.6); ctx.stroke();
+      ctx.moveTo(hx, -1); ctx.lineTo(hx - 1, -5.2); ctx.quadraticCurveTo(hx + 2.8, -6.8, hx + 5.6, -4.4); ctx.lineTo(hx + 3.6, -1); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = C("rgba(255,255,255,.55)"); ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(hx - 0.8, -5); ctx.quadraticCurveTo(hx + 2.8, -6.6, hx + 5.2, -4.5); ctx.stroke();
     } else if (W.forme === "lance") {
       ctx.fillStyle = V(0, -1, 1, "#9a7448", gc, "#3a2616");
       roundRectP(-4, -0.9, len, 1.8, 0.8); ctx.fill();
@@ -2785,10 +2894,10 @@
     } else if (W.forme === "marteau") {
       ctx.fillStyle = V(0, -1, 1, "#9a7448", gc, "#3a2616");
       roundRectP(-3, -1, len, 2, 1); ctx.fill();
-      ctx.fillStyle = H(len - 6, len + 2, 0, lit, mid, dark);
-      roundRectP(len - 6, -5, 8, 10, 1.6); ctx.fill();
-      ctx.fillStyle = C("rgba(255,255,255,.25)"); ctx.fillRect(len - 5, -4.4, 1.4, 8.8);
-      ctx.strokeStyle = C("rgba(20,16,12,.5)"); ctx.lineWidth = 0.8; ctx.strokeRect(len - 6, -1.2, 8, 2.4);
+      ctx.fillStyle = H(len - 4.5, len + 1.5, 0, lit, mid, dark);
+      roundRectP(len - 4.5, -3.6, 6, 7.2, 1.2); ctx.fill();
+      ctx.fillStyle = C("rgba(255,255,255,.25)"); ctx.fillRect(len - 3.8, -3.1, 1.1, 6.2);
+      ctx.strokeStyle = C("rgba(20,16,12,.5)"); ctx.lineWidth = 0.6; ctx.strokeRect(len - 4.5, -0.9, 6, 1.8);
     }
   }
 

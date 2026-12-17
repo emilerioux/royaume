@@ -12,10 +12,11 @@
   const R = Royaume;
 
   R.arme({
-    id: "bois", nom: "Épée de bois", icone: "🪵", forme: "epee",
-    desc: "Une épée d'entraînement. Mieux que rien.",
-    degats: 1, portee: 14, cadence: 12, recul: 3.2, lame: 11,
-    couleurs: ["#e2c591", "#b48d56", "#7a5a34"], garde: "#5a3f26",
+    // (l'id reste « bois » pour les anciennes sauvegardes)
+    id: "bois", nom: "Épée courte", icone: "🗡️", forme: "epee",
+    desc: "Une lame courte et usée, rangée depuis des années chez toi. Elle coupe encore.",
+    degats: 1, portee: 14, cadence: 12, recul: 3.2, lame: 12,
+    couleurs: ["#dfe5ea", "#a9b3bd", "#6f7883"], garde: "#8a6a3e",
     ameliorations: [{ prix: 15, degats: 1 }],
   });
 

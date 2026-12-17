@@ -120,15 +120,16 @@
     an.regard = approche(an.regard, an.idleT > 40 ? an.regardC : 0, 0.08, dt);
     an.hurtT += dt;
     if (an.mortT >= 0) an.mortT += dt;
-    for (let i = an.trail.length - 1; i >= 0; i--) if ((an.trail[i].age += dt) > 9) an.trail.splice(i, 1);
+    for (let i = an.trail.length - 1; i >= 0; i--) if ((an.trail[i].age += dt) > 12) an.trail.splice(i, 1);
   }
 
   // ------------------------------------------------------------------ gestes d'attaque
   // Une clé : main (angle autour de l'épaule th, allonge R, hauteur z) + lame (angle tb, élévation eb).
   const K = (t, th, R, z, tb, eb, e) => ({ t, th, R, z, tb, eb, e });
   const GESTES = {
-    taille: { cles: [K(0.2, 1.45, 3.4, -0.6, 2.3, 0.4, "out"), K(0.42, 0, 6.3, -2.2, 0, -0.06, "in"), K(0.62, -1.35, 4.6, -3.1, -2.05, -0.32, "out")], actif: [0.27, 0.58], fente: 0.7, pied: 2.2 },
-    revers: { cles: [K(0.18, -1.5, 3.8, -1.0, -2.4, 0.3, "out"), K(0.4, 0.1, 6.2, -2.0, 0.1, 0, "in"), K(0.6, 1.5, 4.5, -2.6, 2.1, -0.25, "out")], actif: [0.24, 0.56], fente: 0.7, pied: 2 },
+    // taille et revers : grand arc d'un côté à l'autre, bras tendu loin du corps
+    taille: { cles: [K(0.2, 1.75, 4.6, -0.4, 2.55, 0.35, "out"), K(0.42, 0, 6.9, -2.0, 0, -0.04, "in"), K(0.62, -1.7, 5.8, -2.8, -2.4, -0.25, "out")], actif: [0.27, 0.58], fente: 0.7, pied: 2.2 },
+    revers: { cles: [K(0.18, -1.8, 4.8, -0.9, -2.6, 0.28, "out"), K(0.4, 0.1, 6.9, -1.9, 0.1, 0, "in"), K(0.6, 1.75, 5.6, -2.5, 2.4, -0.2, "out")], actif: [0.24, 0.56], fente: 0.7, pied: 2 },
     estoc: { cles: [K(0.32, 0.45, -1.2, -1.4, 0.08, 0.05, "out"), K(0.46, 0, 6.9, -1.8, 0, -0.28, "in"), K(0.72, 0, 6.3, -2.1, 0, -0.32, "out")], actif: [0.38, 0.66], fente: 1.9, pied: 3.4 },
     estocG: { cles: [K(0.26, 0.6, 0.2, -1.6, 0.25, 0.05, "out"), K(0.42, 0.18, 6.6, -1.7, 0.18, -0.02, "in"), K(0.64, 0.18, 6, -2, 0.18, -0.06, "out")], actif: [0.32, 0.6], fente: 1.2, pied: 2.6 },
     estocD: { cles: [K(0.26, -0.3, 0.2, -1.6, -0.2, 0.05, "out"), K(0.42, -0.15, 6.6, -1.7, -0.15, -0.02, "in"), K(0.64, -0.15, 6, -2, -0.15, -0.06, "out")], actif: [0.32, 0.6], fente: 1.2, pied: 2.6 },
@@ -148,10 +149,12 @@
 
   // ------------------------------------------------------------------ poses du bras armé (hors coup)
   // main : [devant, côté, hauteur] par rapport à l'épaule droite ; lame : angle + élévation
-  function porte(an, t) {
+  function porte(an, t, rengaine) {
     const c = an.course * an.gait, g = an.gait;
     const legR = jambe(an, 1).x;                       // le bras droit balance avec la jambe gauche
     const swing = -legR * lerp(0.55, 0.35, c);
+    // arme rangée dans le dos (game.js) : bras droit libre, il balance comme le gauche
+    if (rengaine) return { main: [swing * 1.3, lerp(0.5, 0.9, c), lerp(-6.2, -3.4, c)], tb: 0, eb: -1.2, repos: 0 };
     const repos = smooth(clamp((an.idleT - 420) / 50, 0, 1));   // ~7 s sans bouger : il plante l'épée
     // au repos : lame le long de la jambe ; en marchant : pointe basse vers l'arrière ;
     // en courant : lame couchée qui traîne derrière, poing qui pompe
@@ -261,8 +264,8 @@
     let pd = pied3(jd, -1), pg = pied3(jg, 1);
 
     // --- bras armé : porté, ou en plein coup
-    const repos = porte(an, t);
-    let arm = repos, aCoup = aVue, eng = 0, G = null, pAtk = 0;
+    const repos = porte(an, t, p.rengaine);
+    let arm = repos, aCoup = aVue, eng = 0, G = null, pAtk = 0, bouclier = 0, charge = 0;
     if (p.attack > 0 && p.atkLen) {
       pAtk = 1 - p.attack / p.atkLen;
       G = geste(forme, p.step || 1);
@@ -287,6 +290,23 @@
       lean = 2.6; bob = 0.6;
       arm = { main: [-2.2, 1.6, -3.4], tb: Math.PI - 0.35, eb: -0.2 };
       pd = pied3({ x: -4.4, lift: 0.4 }, -1); pg = pied3({ x: 4.2, lift: 1.4 }, 1);
+    } else if (p.bash > 0) {
+      // coup de bouclier : l'épaule gauche part devant, l'épée reste armée en arrière
+      const k = 1 - p.bash / 20;
+      bouclier = k < 0.3 ? smooth(k / 0.3) : 1 - smooth((k - 0.3) / 0.7);
+      aCoup = p.bashA; eng = bouclier;
+      lean = lerp(lean, 2.1, bouclier); bob = lerp(bob, 0.7, bouclier);
+      arm = melange(repos, { main: [-1.2, 2.3, -4.4], tb: Math.PI * 0.82, eb: -0.5 }, bouclier);
+      const st = (x, leg) => ({ x: lerp(leg.x, x, bouclier), lift: leg.lift * (1 - bouclier) });
+      pd = pied3(st(-3.2, jd), -1); pg = pied3(st(3.4, jg), 1);
+    } else if (p.charge > 0) {
+      // attaque chargée : épée armée en arrière, bas sur les jambes ; prête = elle tremble un peu
+      charge = smooth(clamp(p.charge / 14, 0, 1));
+      const plein = p.charge >= 36, tr = plein ? Math.sin(t * 0.9) * 0.12 : 0;
+      arm = melange(repos, { main: [-1.9, 2.5, -2.4 + tr], tb: Math.PI - 0.5, eb: 0.38 }, charge);
+      lean = lerp(lean, -0.4, charge); bob = lerp(bob, 1.0, charge);
+      const st = (x, leg) => ({ x: lerp(leg.x, x, charge), lift: leg.lift * (1 - charge * 0.6) });
+      pd = pied3(st(-2.6, jd), -1); pg = pied3(st(2.8, jg), 1);
     }
     if (!(p.attack > 0)) an.debut = null;
 
@@ -300,6 +320,8 @@
         libre = [arm.main[0] + L[0] * 1.8, arm.main[1] - 1.6 + L[1] * 1.8, arm.main[2] + L[2] * 1.8];
       } else libre = [lerp(libre[0], -2.2, eng), lerp(libre[1], -2.6, eng), lerp(libre[2], -4, eng)];   // contrepoids
     }
+    if (bouclier > 0) libre = [lerp(libre[0], 5.2, bouclier), lerp(libre[1], -1.1, bouclier), lerp(libre[2], -3.4, bouclier)];
+    if (charge > 0) libre = [lerp(libre[0], 2.2, charge), lerp(libre[1], -2.8, charge), lerp(libre[2], -4.2, charge)];   // bras gauche tendu devant, pour viser
     if (repos.repos > 0 && eng === 0 && !(p.spin > 0) && !(p.dash > 0)) {
       // épée plantée : main gauche posée sur le pommeau, à côté de la droite
       libre = [lerp(libre[0], 2.5, repos.repos), lerp(libre[1], 1.4, repos.repos), lerp(libre[2], -3.0, repos.repos)];
@@ -330,9 +352,15 @@
     const aMain = eng > 0 || p.spin > 0 ? aCoup : aVue;
     // de dos, une lame un peu baissée disparaîtrait derrière le chevalier : on la relève
     if (eng > 0 && Math.sin(aMain) < -0.4 && arm.eb < 0 && arm.eb > -0.7) arm = { main: arm.main, tb: arm.tb, eb: -arm.eb };
+    // vers la caméra (ou dos à elle), une lame tendue droit devant serait vue de face, toute courte :
+    // on l'incline vers le sol (ou vers le ciel) pour qu'elle garde sa longueur à l'écran
+    if (eng > 0 && !(p.spin > 0)) {
+      const v = Math.sin(aMain), f = Math.cos(arm.tb);
+      arm = { main: arm.main, tb: arm.tb, eb: arm.eb - 0.65 * v * f * f * eng };
+    }
     const bd = bras3(arm.main, [-0.5, 0.7, -1]), bg = bras3(libre, [-0.5, -0.7, -1]);
     arm.main = bd.H;                                   // main ramenée à portée de bras
-    const md = proj(bd.H, aMain), me = proj(bd.E, aMain), mg = proj(bg.H, aVue), eg = proj(bg.E, aVue);
+    const md = proj(bd.H, aMain), me = proj(bd.E, aMain), mg = proj(bg.H, bouclier > 0 ? aCoup : aVue), eg = proj(bg.E, bouclier > 0 ? aCoup : aVue);
     const mains = {};
     mains[iDroite] = [md[0], md[1], me[0], me[1]];
     mains[iGauche] = [mg[0], mg[1], eg[0], eg[1]];
@@ -347,7 +375,9 @@
     const milieu = proj([arm.main[0] + L3[0] * 5, arm.main[1] + L3[1] * 5, 0], aMain);
     const prof = milieu[2] + (dir === "up" ? -1.5 : 0);
     // en vue de profil, la main droite est du côté caméra quand il regarde à droite
-    const devant = s ? (dir === "right" ? prof > -2.2 : prof > 2.2) : dir === "up" ? prof > 1.2 : prof > -2.4;
+    let devant = s ? (dir === "right" ? prof > -2.2 : prof > 2.2) : dir === "up" ? prof > 1.2 : prof > -2.4;
+    // pendant la frappe, la lame passe DEVANT lui (sauf de dos) : sinon elle disparaît en plein coup
+    if (G && dir !== "up" && pAtk >= G.cles[0].t && pAtk <= G.cles[G.cles.length - 1].t + 0.08) devant = true;
 
     return {
       dir,
@@ -357,7 +387,7 @@
         rig: { bob, sway, lean, tete, pieds: pieds2, mains },
       },
       arme: { main: iDroite, ang: Math.atan2(lp[1], lp[0]), court: clamp(len2, 0.3, 1), devant, actif: G ? actif(forme, p.step || 1, pAtk) : false, p: pAtk, G },
-      chute, chuteS: an.mortS,
+      chute, chuteS: an.mortS, bouclier, charge,
     };
   }
 
@@ -365,6 +395,8 @@
   function nouveauCoup(p, forme, t) {
     const an = p.an;
     if (p.attack > 0 && p.atkLen) an.debut = brasCoup(an, forme, p.step || 1, 1 - p.attack / p.atkLen, porte(an, t));
+    // arme dans le dos : le coup part de l'épaule (il dégaine en frappant)
+    else if (p.rengaine) an.debut = { main: [-1.2, 1.6, -0.6], tb: Math.PI * 0.9, eb: 1.1 };
     else an.debut = porte(an, t);
   }
 
